@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark_hollywood">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#050608" />
+  <meta name="description" content="AK — Personal AI Companion & Task Execution System (Phase 1 Interactive Preview)" />
+  <title>AK — Companion System</title>
+  <link rel="icon" type="image/svg+xml" href="./web-preview/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./web-preview/css/design-system.css" />
+  <link rel="stylesheet" href="./web-preview/css/components.css" />
+</head>
+<body>
+  <!-- Procedural 60fps Animated Environment Canvas -->
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div id="atmosphere-overlay" aria-hidden="true"></div>
+  <div id="mode-tint-layer" aria-hidden="true"></div>
+
+  <!-- Torch Simulation Beam Overlay -->
+  <div id="torch-overlay" role="dialog" aria-label="Flashlight active">
+    <button type="button" id="torch-off-btn" class="torch-off-btn">DISENGAGE TORCH</button>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="glass-panel" role="status" aria-live="polite"></div>
+
+  <!-- SCREEN 1: CORE ACTIVATION (BOOT SEQUENCE) -->
+  <section id="boot-screen" aria-label="Core Activation">
+    <div class="boot-reticle">
+      <div class="boot-ring"></div>
+      <div class="boot-ring sweep"></div>
+      <div class="boot-ring inner"></div>
+      <div id="boot-logo" class="boot-logo-wrap"></div>
+    </div>
+    <div class="boot-telemetry">
+      <div id="boot-status" class="boot-status-text">INITIALIZING CORE</div>
+      <div class="boot-progress-track">
+        <div id="boot-progress" class="boot-progress-fill"></div>
+      </div>
+    </div>
+    <button type="button" id="boot-skip-btn" class="boot-skip-hint">Tap to Enter</button>
+  </section>
+
+  <!-- MAIN SHELL -->
+  <div id="app-shell">
+    <!-- Minimal Telemetry Top Bar -->
+    <header id="topbar">
+      <button type="button" id="brand-btn" class="topbar-brand" title="Open Architect Dossier">
+        <span id="topbar-logo" class="topbar-brand-logo"></span>
+        <span class="topbar-brand-meta">
+          <span class="topbar-node">PHASE 01</span>
+          <span id="topbar-env" class="topbar-env">DARK HOLLYWOOD</span>
+        </span>
+      </button>
+
+      <div class="topbar-telemetry">
+        <span class="telemetry-stat" id="top-clock">--:--</span>
+        <span class="telemetry-stat">BAT <span id="top-bat">--%</span></span>
+        <span class="state-pill">
+          <span id="state-dot" class="state-dot"></span>
+          <span id="state-label">STANDBY</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- VIEWPORT -->
+    <main id="viewport">
+      <!-- SCREEN 2: MAIN COMPANION HUD -->
+      <section id="screen-hud" class="screen active" aria-label="Companion HUD">
+        <div class="hud-layout">
+          <h1 class="sr-only">AK Companion HUD</h1>
+
+          <!-- Mode Selector Pills -->
+          <nav class="mode-bar" aria-label="Companion Modes">
+            <button type="button" class="mode-pill active" data-mode="yaar">Yaar</button>
+            <button type="button" class="mode-pill" data-mode="sukoon">Sukoon</button>
+            <button type="button" class="mode-pill" data-mode="night_owl">Night Owl</button>
+            <button type="button" class="mode-pill" data-mode="command">Command</button>
+          </nav>
+
+          <!-- Centered Reactive Morph Avatar Stage -->
+          <div class="hud-stage">
+            <div class="avatar-frame">
+              <canvas id="hud-avatar-canvas" aria-label="Active Morph Avatar"></canvas>
+            </div>
+            <div class="avatar-caption">
+              <div class="avatar-name-line">
+                <span id="hud-avatar-name">BAT MECH CORE</span>
+                <span class="divider"></span>
+                <span id="hud-mode-tag">YAAR</span>
+              </div>
+              <p id="hud-last-line" class="hud-last-line">System online. Bol Aftab — kya scene hai?</p>
+            </div>
+          </div>
+
+          <!-- Voice & Chat Trigger Bar -->
+          <div class="hud-controls glass-panel">
+            <button type="button" id="auto-talk-btn" class="hud-toggle-btn" title="Hands-Free Auto-Talk">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12h3M19 12h3M6 8v8M10 5v14M14 7v10M18 9v6"/></svg>
+              <span>Auto-Talk</span>
+            </button>
+
+            <button type="button" id="mic-btn" class="mic-core-btn" aria-label="Activate Voice Input">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="3" width="6" height="11" rx="3"/>
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>
+              </svg>
+            </button>
+
+            <button type="button" id="drawer-toggle-btn" class="hud-toggle-btn" title="Open Silent Chat Drawer">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span>Chat</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 3: AK STUDIO -->
+      <section id="screen-studio" class="screen" aria-label="AK Studio">
+        <div class="screen-inner">
+          <div class="screen-header">
+            <div>
+              <div class="micro-label">STUDIO LAB</div>
+              <h2 class="screen-title">Morph, Environment &amp; Voice</h2>
+              <p class="screen-subtitle">7 procedural avatars, 8 cinema environments, aur voice calibration.</p>
+            </div>
+          </div>
+
+          <!-- 7 Morph Avatars Grid -->
+          <div class="studio-section">
+            <div class="section-header">
+              <span class="section-title">01 / Morph Avatars</span>
+              <span class="micro-label">LIVE PREVIEW</span>
+            </div>
+            <div id="avatar-grid" class="avatar-grid"></div>
+          </div>
+
+          <!-- 8 Environment Spectrum Themes -->
+          <div class="studio-section">
+            <div class="section-header">
+              <span class="section-title">02 / Environment Spectrum</span>
+              <span class="micro-label">INSTANT SWITCH</span>
+            </div>
+            <div id="theme-grid" class="theme-grid"></div>
+          </div>
+
+          <!-- Voice Lab & API Settings -->
+          <div class="studio-split">
+            <div class="glass-panel lab-panel">
+              <div class="section-header">
+                <span class="section-title">03 / Voice &amp; Atmosphere Lab</span>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <span>SPEECH SPEED</span>
+                  <span id="voice-speed-val">1.00x</span>
+                </div>
+                <input id="voice-speed" class="ak-slider" type="range" min="0.7" max="1.5" step="0.05" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <span>PITCH</span>
+                  <span id="voice-pitch-val">0.96</span>
+                </div>
+                <input id="voice-pitch" class="ak-slider" type="range" min="0.7" max="1.3" step="0.02" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <span>BACKGROUND INTENSITY</span>
+                  <span id="bg-intensity-val">85%</span>
+                </div>
+                <input id="bg-intensity" class="ak-slider" type="range" min="0" max="100" step="5" />
+              </div>
+
+              <div class="field-group">
+                <span class="micro-label">TONE</span>
+                <div class="pill-select">
+                  <button type="button" class="option-pill" data-tone="Grounded">Grounded</button>
+                  <button type="button" class="option-pill" data-tone="Calm">Calm</button>
+                  <button type="button" class="option-pill" data-tone="Sharp">Sharp</button>
+                  <button type="button" class="option-pill" data-tone="Whisper">Whisper</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <span class="micro-label">VOICE LOCALE</span>
+                <div class="pill-select">
+                  <button type="button" class="option-pill" data-lang="en-IN">en-IN</button>
+                  <button type="button" class="option-pill" data-lang="hi-IN">hi-IN</button>
+                </div>
+              </div>
+
+              <button type="button" id="test-voice-btn" class="ak-btn">Test Voice Output</button>
+            </div>
+
+            <div class="glass-panel lab-panel">
+              <div class="section-header">
+                <span class="section-title">04 / Gemini Engine Key</span>
+                <span class="micro-label">LOCAL ONLY</span>
+              </div>
+              <p style="font-size:12px;color:var(--text-secondary);line-height:1.55;">
+                Key sirf aapke local device pe store hoti hai (Android: EncryptedSharedPreferences, Web: browser localStorage). Blank chhodoge to built-in Hinglish Local Core chalega.
+              </p>
+              <div class="field-group">
+                <label class="micro-label" for="gemini-key-input">API KEY</label>
+                <input id="gemini-key-input" type="password" class="ak-input" placeholder="AIza..." autocomplete="off" />
+              </div>
+              <div class="field-group">
+                <label class="micro-label" for="gemini-model-input">MODEL</label>
+                <input id="gemini-model-input" type="text" class="ak-input" placeholder="gemini-2.5-flash" />
+              </div>
+              <div class="cmd-row">
+                <button type="button" id="save-key-btn" class="ak-btn" style="flex:1;">Save Key</button>
+                <button type="button" id="clear-key-btn" class="ak-btn danger">Clear</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 4: COMMAND CORE -->
+      <section id="screen-command" class="screen" aria-label="Command Core">
+        <div class="screen-inner">
+          <div class="screen-header">
+            <div>
+              <div class="micro-label">TASK EXECUTION</div>
+              <h2 class="screen-title">Command Core</h2>
+              <p class="screen-subtitle">8 native Android Intent modules — live interactive preview simulations.</p>
+            </div>
+          </div>
+
+          <!-- Telemetry Strip -->
+          <div class="telemetry-strip">
+            <div class="glass-panel tele-card">
+              <span class="micro-label">BATTERY</span>
+              <span id="tele-battery" class="tele-value">--%</span>
+              <span id="tele-charging" class="micro-label" style="color:var(--status-ok);">MONITORING</span>
+            </div>
+            <div class="glass-panel tele-card">
+              <span class="micro-label">MEDIA VOLUME</span>
+              <span id="tele-volume" class="tele-value">68%</span>
+              <span class="micro-label">AUDIO MANAGER</span>
+            </div>
+            <div class="glass-panel tele-card">
+              <span class="micro-label">EXEC ENGINE</span>
+              <span class="tele-value" style="font-size:14px;">READY</span>
+              <span class="micro-label">8 MODULES</span>
+            </div>
+          </div>
+
+          <div class="command-grid">
+            <!-- 1. Alarm & Focus Timer -->
+            <div class="glass-panel cmd-card">
+              <div class="cmd-head">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">01</span>
+                  <h3 class="cmd-title">Alarm &amp; Focus Timer</h3>
+                </div>
+              </div>
+              <div id="timer-readout" class="timer-readout">25:00</div>
+              <div class="pill-select">
+                <button type="button" class="option-pill" data-timer-preset="300">5m</button>
+                <button type="button" class="option-pill" data-timer-preset="900">15m</button>
+                <button type="button" class="option-pill" data-timer-preset="1500">25m</button>
+                <button type="button" class="option-pill" data-timer-preset="3000">50m</button>
+              </div>
+              <div class="cmd-row">
+                <button type="button" id="timer-start-btn" class="ak-btn" style="flex:1;">Start</button>
+                <button type="button" id="timer-reset-btn" class="ak-btn secondary">Reset</button>
+              </div>
+              <div class="cmd-row">
+                <input id="alarm-time-input" type="time" class="ak-input" value="07:00" aria-label="Alarm time" />
+                <button type="button" id="alarm-set-btn" class="ak-btn secondary">Set Alarm</button>
+              </div>
+            </div>
+
+            <!-- 2. Direct Call / Dialer -->
+            <div class="glass-panel cmd-card">
+              <div class="cmd-head">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">02</span>
+                  <h3 class="cmd-title">Direct Call / Dialer</h3>
+                </div>
+              </div>
+              <p style="font-size:12px;color:var(--text-muted);">Android pe <code>ACTION_DIAL</code> aur Contacts lookup seedha launch hota hai.</p>
+              <input id="dial-input" type="tel" class="ak-input" placeholder="+91 98765 43210" />
+              <button type="button" id="dial-btn" class="ak-btn">Launch Dialer</button>
+
+              <!-- 3. Torch inside stacked pair -->
+              <div style="border-top:1px solid var(--border-hairline);padding-top:12px;margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">03</span>
+                  <h3 class="cmd-title">Flashlight / Torch</h3>
+                </div>
+                <button type="button" id="torch-toggle-btn" class="ak-btn secondary">Torch: OFF</button>
+              </div>
+            </div>
+
+            <!-- 4. Launch Any Installed App -->
+            <div class="glass-panel cmd-card">
+              <div class="cmd-head">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">04</span>
+                  <h3 class="cmd-title">App Launcher</h3>
+                </div>
+                <span class="micro-label">PACKAGEMANAGER</span>
+              </div>
+              <div id="app-launch-grid" class="app-launch-grid"></div>
+            </div>
+
+            <!-- 5. Quick Notes & Task Checklist -->
+            <div class="glass-panel cmd-card">
+              <div class="cmd-head">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">05</span>
+                  <h3 class="cmd-title">Quick Notes &amp; Checklist</h3>
+                </div>
+              </div>
+              <div class="cmd-row">
+                <input id="new-task-input" type="text" class="ak-input" placeholder="Voice ya typing se note add karo..." />
+                <button type="button" id="add-task-btn" class="ak-btn">Add</button>
+              </div>
+              <div id="quick-task-list" class="task-list"></div>
+            </div>
+
+            <!-- 6. System Controls -->
+            <div class="glass-panel cmd-card">
+              <div class="cmd-head">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">06</span>
+                  <h3 class="cmd-title">System Quick Controls</h3>
+                </div>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <span>MEDIA VOLUME</span>
+                  <span class="micro-label">AUDIOMANAGER</span>
+                </div>
+                <input id="sys-volume-slider" class="ak-slider" type="range" min="0" max="100" step="1" />
+              </div>
+              <div class="pill-select">
+                <button type="button" class="option-pill" data-sys-panel="Wi-Fi Settings Panel">Wi-Fi</button>
+                <button type="button" class="option-pill" data-sys-panel="Bluetooth Settings">Bluetooth</button>
+                <button type="button" class="option-pill" data-sys-panel="Display Settings">Display</button>
+                <button type="button" class="option-pill" data-sys-panel="Battery Saver">Power</button>
+              </div>
+            </div>
+
+            <!-- 7. Quick Web Search -->
+            <div class="glass-panel cmd-card">
+              <div class="cmd-head">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">07</span>
+                  <h3 class="cmd-title">Quick Web Search</h3>
+                </div>
+              </div>
+              <div class="cmd-row">
+                <input id="web-search-input" type="text" class="ak-input" placeholder="Search query ya URL..." />
+                <button type="button" id="web-search-btn" class="ak-btn">Open</button>
+              </div>
+
+              <!-- 8. WhatsApp / SMS Draft -->
+              <div style="border-top:1px solid var(--border-hairline);padding-top:12px;margin-top:2px;display:flex;flex-direction:column;gap:8px;">
+                <div class="cmd-title-group">
+                  <span class="cmd-index">08</span>
+                  <h3 class="cmd-title">WhatsApp / SMS Draft</h3>
+                </div>
+                <input id="draft-phone" type="tel" class="ak-input" placeholder="Phone (optional with country code)" />
+                <input id="draft-message" type="text" class="ak-input" placeholder="Pre-filled message..." />
+                <div class="cmd-row">
+                  <button type="button" id="wa-draft-btn" class="ak-btn" style="flex:1;">WhatsApp</button>
+                  <button type="button" id="sms-draft-btn" class="ak-btn secondary" style="flex:1;">SMS Draft</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Execution Log -->
+          <div class="studio-section">
+            <span class="section-title">Execution Telemetry Log</span>
+            <div id="exec-log" class="glass-panel exec-log"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 5: MEMORY VAULT -->
+      <section id="screen-vault" class="screen" aria-label="Memory Vault">
+        <div class="screen-inner">
+          <div class="screen-header">
+            <div>
+              <div class="micro-label">LOCAL FIRST • SYNC-READY SCHEMA</div>
+              <h2 class="screen-title">Memory Vault</h2>
+              <p class="screen-subtitle">Add, Edit, Delete, Pin, aur Search — browser localStorage persistence.</p>
+            </div>
+            <span id="vault-count" class="micro-label">0 RECORDS</span>
+          </div>
+
+          <div class="vault-toolbar">
+            <div class="vault-search-wrap">
+              <input id="vault-search" type="search" class="ak-input" placeholder="Search memories..." />
+            </div>
+            <button type="button" id="vault-export-btn" class="ak-btn secondary">Export JSON</button>
+            <button type="button" id="vault-add-btn" class="ak-btn">+ New Memory</button>
+          </div>
+
+          <div id="vault-cat-bar" class="cat-bar"></div>
+          <div id="vault-grid" class="vault-grid"></div>
+        </div>
+      </section>
+
+      <!-- SCREEN 6: ARCHITECT DOSSIER -->
+      <section id="screen-dossier" class="screen" aria-label="Architect Dossier">
+        <div class="screen-inner">
+          <div class="screen-header">
+            <div>
+              <div class="micro-label">ENCRYPTED DOSSIER // 01</div>
+              <h2 class="screen-title">Architect Profile</h2>
+            </div>
+            <span class="micro-label" style="color:var(--accent);">VERIFIED RECORD</span>
+          </div>
+
+          <div class="glass-panel dossier-shell">
+            <div class="dossier-top">
+              <div class="dossier-identity">
+                <span class="micro-label">CREATOR &amp; SYSTEMS ARCHITECT</span>
+                <h3 id="dossier-name" class="dossier-name">Aftab Khan</h3>
+                <p id="dossier-identity" class="dossier-role"></p>
+                <span id="dossier-motto" class="dossier-motto">MY LIFE — MY RULE</span>
+              </div>
+              <div id="dossier-logo" class="dossier-logo"></div>
+            </div>
+
+            <div class="studio-section">
+              <span class="section-title">Ecosystem / Real Builds</span>
+              <div id="builds-grid" class="builds-grid"></div>
+            </div>
+
+            <div class="dossier-meta-row">
+              <div>
+                <span class="micro-label">BUILD</span>
+                <div style="font-family:var(--font-mono);font-size:12px;margin-top:4px;">AK Phase 1 / 3</div>
+              </div>
+              <div>
+                <span class="micro-label">ARCHITECTURE</span>
+                <div style="font-family:var(--font-mono);font-size:12px;margin-top:4px;">Android Native + Web Twin</div>
+              </div>
+              <div>
+                <span class="micro-label">STATUS</span>
+                <div style="font-family:var(--font-mono);font-size:12px;color:var(--status-ok);margin-top:4px;">OPERATIONAL</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- SLIDING GLASSMORPHIC CHAT DRAWER -->
+    <aside id="chat-drawer" class="glass-panel" aria-label="Silent Chat Drawer">
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <span class="drawer-title">Direct Channel</span>
+          <span id="drawer-engine-badge" class="drawer-engine-badge">LOCAL CORE</span>
+        </div>
+        <button type="button" id="drawer-close-btn" class="icon-btn" aria-label="Close Chat Drawer">&times;</button>
+      </div>
+      <div id="chat-messages" class="chat-messages"></div>
+      <div class="chat-chips">
+        <button type="button" class="chip-btn" data-chip="battery status">battery</button>
+        <button type="button" class="chip-btn" data-chip="timer 5 min">timer 5m</button>
+        <button type="button" class="chip-btn" data-chip="torch on">torch on</button>
+        <button type="button" class="chip-btn" data-chip="matrix mode">matrix world</button>
+        <button type="button" class="chip-btn" data-chip="note: ">+ note</button>
+        <button type="button" class="chip-btn" data-chip="remember: ">+ memory</button>
+      </div>
+      <div class="chat-input-bar">
+        <input id="chat-input" type="text" class="chat-input" placeholder="Seedha likho ya command do..." autocomplete="off" />
+        <button type="button" id="chat-send-btn" class="chat-send-btn" aria-label="Send message">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- BOTTOM NAVIGATION DOCK -->
+    <nav id="bottom-dock" class="glass-panel" aria-label="Primary Navigation">
+      <button type="button" class="dock-item active" data-screen="hud">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/></svg>
+        <span>HUD</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="studio">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 3 21 8.5 21 15.5 12 21 3 15.5 3 8.5"/></svg>
+        <span>Studio</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="command">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg>
+        <span>Tasks</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="vault">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h6M8 17h4"/></svg>
+        <span>Vault</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="dossier">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg>
+        <span>Dossier</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MEMORY ADD/EDIT MODAL -->
+  <div id="memory-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mem-modal-title">
+    <div class="glass-panel modal-card">
+      <h3 id="mem-modal-title" class="section-title" style="color:var(--text-primary);">NEW MEMORY</h3>
+      <div class="field-group">
+        <label class="micro-label" for="mem-cat-select">CATEGORY</label>
+        <select id="mem-cat-select" class="ak-select"></select>
+      </div>
+      <div class="field-group">
+        <label class="micro-label" for="mem-title-input">TITLE</label>
+        <input id="mem-title-input" type="text" class="ak-input" placeholder="Short sharp title" />
+      </div>
+      <div class="field-group">
+        <label class="micro-label" for="mem-content-input">CONTENT</label>
+        <textarea id="mem-content-input" class="ak-textarea" placeholder="Detail ya context likho..."></textarea>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
+        <input id="mem-pin-check" type="checkbox" class="task-check" />
+        Pin this memory (priority AI context)
+      </label>
+      <div class="cmd-row" style="justify-content:flex-end;">
+        <button type="button" id="mem-cancel-btn" class="ak-btn secondary">Cancel</button>
+        <button type="button" id="mem-save-btn" class="ak-btn">Save Memory</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (deferred dependency order) -->
+  <script src="./web-preview/js/logo.js"></script>
+  <script src="./web-preview/js/themes.js"></script>
+  <script src="./web-preview/js/canvas-bg.js"></script>
+  <script src="./web-preview/js/avatars.js"></script>
+  <script src="./web-preview/js/vault-store.js"></script>
+  <script src="./web-preview/js/ai-engine.js"></script>
+  <script src="./web-preview/js/tasks.js"></script>
+  <script src="./web-preview/js/app.js"></script>
+</body>
+</html>

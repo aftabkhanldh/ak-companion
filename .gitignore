@@ -1,0 +1,36 @@
+# Gradle & Android Build
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Keystores & Signing Secrets
+*.keystore
+*.jks
+keystore.properties
+
+# Environment & Local Secrets
+.env
+.env.*
+*.pem
+*.key
+secrets.properties
+google-services.json
+
+# Vercel / Editor
+.vercel/
+.vscode/
+node_modules/
+__pycache__/
+*.log

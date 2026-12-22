@@ -1,0 +1,17 @@
+# Keep Vercel deployments purely static — exclude Android native project and CI files
+app/
+gradle/
+.github/
+.gradle/
+build/
+build.gradle.kts
+settings.gradle.kts
+gradle.properties
+gradlew
+gradlew.bat
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+*.md
