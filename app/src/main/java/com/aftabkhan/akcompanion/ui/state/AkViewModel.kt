@@ -245,12 +245,18 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     /* Background & Overlay Toggles */
     fun toggleBackgroundService() {
         val next = !_uiState.value.settings.bgServiceEnabled
-        viewModelScope.launch { app.preferences.setBgServiceEnabled(next) }
         if (next) {
-            RuakForegroundService.start(app)
-            showToast("Background service started")
+            val ok = RuakForegroundService.start(app)
+            if (ok) {
+                viewModelScope.launch { app.preferences.setBgServiceEnabled(true) }
+                showToast("Background service started")
+            } else {
+                viewModelScope.launch { app.preferences.setBgServiceEnabled(false) }
+                showToast("Unable to start background service. Check Battery & Notification settings.")
+            }
         } else {
             RuakForegroundService.stop(app)
+            viewModelScope.launch { app.preferences.setBgServiceEnabled(false) }
             showToast("Background service stopped")
         }
     }
@@ -264,19 +270,27 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun toggleFloatingOverlay(): Boolean {
         val next = !_uiState.value.settings.floatingOverlayEnabled
         if (next && !SystemAccessHelper.snapshot(app).overlay) {
-            SystemAccessHelper.openOverlaySettings(app)
+            SystemAccessHelper.openOverlaySettings(app) { msg -> showToast(msg) }
             showToast("Allow overlay access first")
             return false
         }
-        viewModelScope.launch { app.preferences.setFloatingOverlayEnabled(next) }
         if (next) {
-            RuakOverlayService.start(app)
-            showToast("Floating Core Orb enabled")
+            val ok = RuakOverlayService.start(app)
+            if (ok) {
+                viewModelScope.launch { app.preferences.setFloatingOverlayEnabled(true) }
+                showToast("Floating Core Orb enabled")
+                return true
+            } else {
+                viewModelScope.launch { app.preferences.setFloatingOverlayEnabled(false) }
+                showToast("Unable to display floating overlay on this device")
+                return false
+            }
         } else {
             RuakOverlayService.stop(app)
+            viewModelScope.launch { app.preferences.setFloatingOverlayEnabled(false) }
             showToast("Floating Core Orb disabled")
+            return true
         }
-        return true
     }
 
     fun toggleAutoStartOnBoot() {

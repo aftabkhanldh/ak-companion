@@ -19,7 +19,7 @@ import com.aftabkhan.akcompanion.MainActivity
 import kotlin.math.abs
 
 /**
- * Draggable Floating Core Orb overlay rendered over other apps when overlay permission is granted.
+ * Draggable Floating Core Orb overlay hardened against BadTokenException / SecurityException on MIUI & Android 9-15.
  */
 class RuakOverlayService : Service() {
 
@@ -29,12 +29,17 @@ class RuakOverlayService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate() {
         super.onCreate()
-        if (!Settings.canDrawOverlays(this)) {
+        val canDraw = runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)
+        if (!canDraw) {
             stopSelf()
             return
         }
 
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val wm = runCatching { getSystemService(Context.WINDOW_SERVICE) as? WindowManager }.getOrNull()
+        if (wm == null) {
+            stopSelf()
+            return
+        }
         windowManager = wm
 
         val density = resources.displayMetrics.density
@@ -83,13 +88,17 @@ class RuakOverlayService : Service() {
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
                     params.x = startX + dx
                     params.y = startY + dy
-                    runCatching { wm.updateViewLayout(view, params) }
+                    try {
+                        wm.updateViewLayout(view, params)
+                    } catch (_: IllegalArgumentException) {
+                    } catch (_: WindowManager.BadTokenException) {
+                    } catch (_: Exception) {
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     val heldMs = System.currentTimeMillis() - downTime
                     if (!moved && heldMs >= 650L) {
-                        // Long-press dismisses floating orb cleanly
                         stopSelf()
                     } else if (!moved) {
                         val launch = Intent(this, MainActivity::class.java).apply {
@@ -103,16 +112,28 @@ class RuakOverlayService : Service() {
             }
         }
 
-        runCatching {
+        try {
             wm.addView(view, params)
             orbView = view
-        }.onFailure {
+        } catch (_: WindowManager.BadTokenException) {
+            stopSelf()
+        } catch (_: SecurityException) {
+            stopSelf()
+        } catch (_: IllegalStateException) {
+            stopSelf()
+        } catch (_: Exception) {
             stopSelf()
         }
     }
 
     override fun onDestroy() {
-        orbView?.let { runCatching { windowManager?.removeView(it) } }
+        orbView?.let { v ->
+            try {
+                windowManager?.removeView(v)
+            } catch (_: IllegalArgumentException) {
+            } catch (_: Exception) {
+            }
+        }
         orbView = null
         super.onDestroy()
     }
@@ -151,14 +172,25 @@ class RuakOverlayService : Service() {
     }
 
     companion object {
-        fun start(context: Context) {
-            if (Settings.canDrawOverlays(context)) {
-                runCatching { context.startService(Intent(context, RuakOverlayService::class.java)) }
+        fun start(context: Context): Boolean {
+            val canDraw = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+            if (!canDraw) return false
+            return try {
+                context.applicationContext.startService(Intent(context, RuakOverlayService::class.java))
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalStateException) {
+                false
+            } catch (_: Exception) {
+                false
             }
         }
 
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, RuakOverlayService::class.java)) }
+            runCatching {
+                context.applicationContext.stopService(Intent(context, RuakOverlayService::class.java))
+            }
         }
     }
 }

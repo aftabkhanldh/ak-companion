@@ -58,6 +58,7 @@ import java.util.Locale
 @Composable
 fun ConversationHistoryScreen(
     state: AkUiState,
+    onBackHome: () -> Unit,
     onOpenDrawer: () -> Unit,
     onContinueSession: (ChatSessionEntity) -> Unit,
     onDeleteSession: (String) -> Unit,
@@ -191,20 +192,11 @@ fun ConversationHistoryScreen(
                 .padding(top = 6.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenDrawer, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "Open menu", tint = palette.textPrimary)
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "CONVERSATION HISTORY",
-                    fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp,
-                    letterSpacing = 1.8.sp,
-                    color = palette.textPrimary
-                )
-            }
+            DrawerRouteTopBar(
+                title = "CONVERSATION HISTORY",
+                onBackHome = onBackHome,
+                onOpenDrawer = onOpenDrawer
+            )
 
             if (state.chatSessions.isNotEmpty()) {
                 AkField(query, { query = it }, "Search conversations...", Modifier.fillMaxWidth())

@@ -30,37 +30,58 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.ui.theme.OxaniumFont
 import com.aftabkhan.akcompanion.ui.theme.akPalette
 
+private enum class DockSlot { HOME, STUDIO, TASKS, VAULT, MENU }
+
 private data class DockEntry(
-    val id: String,
+    val slot: DockSlot,
     val label: String,
     val icon: ImageVector,
     val screen: AkScreen?
 )
 
 private val DOCK_ENTRIES = listOf(
-    DockEntry("home", "Home", Icons.Outlined.Home, AkScreen.HOME),
-    DockEntry("studio", "Studio", Icons.Outlined.AutoAwesomeMosaic, AkScreen.STUDIO),
-    DockEntry("tasks", "Tasks", Icons.Outlined.CheckBox, AkScreen.TASKS),
-    DockEntry("vault", "Vault", Icons.Outlined.Shield, AkScreen.VAULT),
-    DockEntry("menu", "Menu", Icons.Outlined.Menu, null)
+    DockEntry(DockSlot.HOME, "Home", Icons.Outlined.Home, AkScreen.HOME),
+    DockEntry(DockSlot.STUDIO, "Studio", Icons.Outlined.AutoAwesomeMosaic, AkScreen.STUDIO),
+    DockEntry(DockSlot.TASKS, "Tasks", Icons.Outlined.CheckBox, AkScreen.TASKS),
+    DockEntry(DockSlot.VAULT, "Vault", Icons.Outlined.Shield, AkScreen.VAULT),
+    DockEntry(DockSlot.MENU, "Menu", Icons.Outlined.Menu, null)
 )
 
 /**
- * Solid docked Scaffold bottom bar (#0A0D14 surface, #263143 top hairline, tungsten-gold active indicator bar).
+ * Single source of truth: derives the active bottom-bar highlight strictly from currentRoute.
+ * ALL Drawer-opened routes highlight MENU consistently (never stale Home/Studio).
  */
+private fun activeSlotForRoute(route: AkRoute, isMenuOpen: Boolean): DockSlot {
+    if (isMenuOpen) return DockSlot.MENU
+    return when (route) {
+        AkRoute.HOME_HUD -> DockSlot.HOME
+        AkRoute.MORPH_LAB, AkRoute.ENVIRONMENTS, AkRoute.VOICE_LAB -> DockSlot.STUDIO
+        AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS, AkRoute.ROUTINES -> DockSlot.TASKS
+        AkRoute.MEMORY_VAULT -> DockSlot.VAULT
+        AkRoute.PERMISSIONS,
+        AkRoute.BACKGROUND_OVERLAY,
+        AkRoute.CONVERSATION_HISTORY,
+        AkRoute.AI_ENGINE_SETUP,
+        AkRoute.PREFERENCES,
+        AkRoute.DEVELOPER_DOSSIER -> DockSlot.MENU
+    }
+}
+
 @Composable
 fun BottomDock(
-    current: AkScreen,
+    currentRoute: AkRoute,
     isMenuOpen: Boolean,
     onSelectScreen: (AkScreen) -> Unit,
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = akPalette()
+    val activeSlot = activeSlotForRoute(currentRoute, isMenuOpen)
 
     Column(
         modifier = modifier
@@ -83,7 +104,7 @@ fun BottomDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             DOCK_ENTRIES.forEach { entry ->
-                val selected = if (entry.screen == null) isMenuOpen else (!isMenuOpen && current == entry.screen)
+                val selected = entry.slot == activeSlot
                 Box(
                     modifier = Modifier
                         .weight(1f)

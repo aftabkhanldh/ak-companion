@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -84,6 +85,7 @@ import com.aftabkhan.akcompanion.ui.theme.akPalette
 
 @Composable
 fun ArchitectDossierScreen(
+    onBackHome: () -> Unit,
     onOpenDrawer: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
@@ -123,7 +125,7 @@ fun ArchitectDossierScreen(
             .padding(top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Luxury Dossier Top Bar (Matches 3D Frame Mockup)
+        // Luxury Dossier Top Bar (Back arrow + AR + RUAK + ARCHITECT DOSSIER badge)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -132,49 +134,58 @@ fun ArchitectDossierScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenDrawer, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "Open menu", tint = palette.textPrimary)
+                IconButton(onClick = onBackHome, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back to Home",
+                        tint = palette.textPrimary
+                    )
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
                 Image(
                     painter = painterResource(id = R.drawable.ruak_ar_logo),
                     contentDescription = "RUAK logo",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
                 Text(
                     "RUAK",
                     fontFamily = OxaniumFont,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp,
-                    letterSpacing = 2.8.sp,
+                    fontSize = 16.sp,
+                    letterSpacing = 2.4.sp,
                     color = palette.textPrimary
                 )
             }
-            Row(
-                modifier = Modifier
-                    .clip(AkShapes.Control)
-                    .background(palette.accent.copy(alpha = 0.12f))
-                    .border(1.dp, palette.accent.copy(alpha = 0.62f), AkShapes.Control)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
                     modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(palette.accent)
-                )
-                Text(
-                    "ARCHITECT DOSSIER",
-                    fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.8.sp,
-                    color = palette.accent
-                )
+                        .clip(AkShapes.Control)
+                        .background(palette.accent.copy(alpha = 0.12f))
+                        .border(1.dp, palette.accent.copy(alpha = 0.62f), AkShapes.Control)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent)
+                    )
+                    Text(
+                        "ARCHITECT DOSSIER",
+                        fontFamily = OxaniumFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.7.sp,
+                        color = palette.accent
+                    )
+                }
+                IconButton(onClick = onOpenDrawer, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.Menu, contentDescription = "Open menu", tint = palette.textSecondary)
+                }
             }
         }
 

@@ -343,14 +343,19 @@
       <section id="screen-dossier" class="screen" aria-label="Developer Dossier">
         <div class="screen-inner" style="max-width:520px;gap:18px">
           <header class="dossier-topbar">
-            <div class="topbar-left">
-              <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            <div class="topbar-left" style="gap:6px">
+              <button type="button" id="dossier-back-btn" class="menu-icon-btn" aria-label="Back to Home" style="width:34px;height:34px">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
               </button>
               <img src="./web-preview/assets/ar-logo.png" alt="RUAK emblem" class="brand-ar-mark" />
-              <span class="brand-ruak-title">RUAK</span>
+              <span class="brand-ruak-title" style="font-size:16px">RUAK</span>
             </div>
-            <span class="dossier-badge"><span class="dot"></span>ARCHITECT DOSSIER</span>
+            <div style="display:flex;align-items:center;gap:4px">
+              <span class="dossier-badge"><span class="dot"></span>ARCHITECT DOSSIER</span>
+              <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu" style="width:34px;height:34px">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              </button>
+            </div>
           </header>
 
           <!-- Sculpted 3D Animated Titanium Frame -->
@@ -400,14 +405,16 @@
       <!-- SECONDARY DRAWER ROUTES (HISTORY, AI ENGINE, PERMISSIONS, OVERLAY, PREFERENCES) -->
       <section id="screen-module" class="screen" aria-label="Module">
         <div class="screen-inner">
-          <div class="page-head">
+          <div class="page-head" style="align-items:center">
             <div style="display:flex;align-items:center;gap:6px">
-              <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              <button type="button" id="module-home-btn" class="menu-icon-btn" aria-label="Back to Home">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
               </button>
-              <div><div id="module-eyebrow" class="page-eyebrow">SYSTEM</div><div id="module-title" class="page-title" style="font-size:20px">Settings</div></div>
+              <div><div id="module-eyebrow" class="page-eyebrow">SYSTEM</div><div id="module-title" class="page-title" style="font-size:19px">Settings</div></div>
             </div>
-            <button type="button" id="module-home-btn" class="ruak-btn secondary">Home</button>
+            <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
           </div>
           <div id="module-body" style="display:flex;flex-direction:column;gap:12px"></div>
         </div>

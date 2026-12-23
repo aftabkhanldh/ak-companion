@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,12 +38,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aftabkhan.akcompanion.R
@@ -59,7 +61,7 @@ import kotlin.math.sin
 
 /**
  * 3.5-second cinema-grade horology title sequence.
- * Strictly zero loading bar, zero percentage, zero initialization jargon.
+ * Pure transparent AR logo cutout suspended cleanly inside concentric calibration rings.
  */
 @Composable
 fun BootScreen(onEnter: () -> Unit) {
@@ -81,16 +83,11 @@ fun BootScreen(onEnter: () -> Unit) {
     fun phase(start: Float, end: Float): Float =
         ((t - start) / (end - start)).coerceIn(0f, 1f)
 
-    // 0.0s–0.8s volumetric silver-gold bloom
     val bloomP = FastOutSlowInEasing.transform(phase(0f, 800f))
-    // 0.5s–1.8s precision horology calibration rings draw in & counter-rotate into lock
     val ringsP = FastOutSlowInEasing.transform(phase(500f, 1800f))
-    // 0.8s–2.2s exact AR logo emerges + diagonal specular sweep
     val logoP = FastOutSlowInEasing.transform(phase(800f, 2200f))
     val sweepP = phase(1150f, 2350f)
-    // 1.8s–2.8s RUAK wordmark + AI COMPANION subtitle
     val titleP = FastOutSlowInEasing.transform(phase(1800f, 2800f))
-    // 2.5s–3.5s ENTER RUAK -> button
     val btnP = FastOutSlowInEasing.transform(phase(2500f, 3500f))
 
     val exitScale = 1f + exitProgress.value * 0.22f
@@ -138,7 +135,7 @@ fun BootScreen(onEnter: () -> Unit) {
             )
         }
 
-        // Centerpiece assembly (rings + exact AR logo + wordmark)
+        // Centerpiece assembly (rings + soft core glow + transparent AR cutout + wordmark)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -150,6 +147,29 @@ fun BootScreen(onEnter: () -> Unit) {
                 modifier = Modifier.size(268.dp),
                 contentAlignment = Alignment.Center
             ) {
+                // Soft ambient radial glow centered strictly behind the transparent AR emblem
+                Canvas(
+                    modifier = Modifier
+                        .size(210.dp)
+                        .alpha(logoP)
+                ) {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val r = size.minDimension / 2f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                palette.accentSecondary.copy(alpha = 0.16f),
+                                palette.accent.copy(alpha = 0.10f),
+                                Color.Transparent
+                            ),
+                            center = c,
+                            radius = r
+                        ),
+                        radius = r,
+                        center = c
+                    )
+                }
+
                 // Concentric precision horology calibration rings
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val cx = size.width / 2f
@@ -192,7 +212,6 @@ fun BootScreen(onEnter: () -> Unit) {
                             style = Stroke(0.9f)
                         )
 
-                        // Precision degree ticks
                         val tickCount = 60
                         val visibleTicks = (tickCount * ringsP).toInt()
                         for (i in 0 until visibleTicks) {
@@ -212,12 +231,13 @@ fun BootScreen(onEnter: () -> Unit) {
                     }
                 }
 
-                // Exact provided AR logo asset with diagonal metallic specular sweep
+                // Pure transparent AR logo cutout — Offscreen SrcAtop masks sheen STRICTLY to logo strokes (ZERO square box!)
                 Box(
                     modifier = Modifier
-                        .size(168.dp)
+                        .size(134.dp)
                         .scale(0.88f + 0.12f * logoP)
                         .alpha(logoP)
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                         .drawWithContent {
                             drawContent()
                             if (sweepP in 0.01f..0.99f) {
@@ -226,14 +246,14 @@ fun BootScreen(onEnter: () -> Unit) {
                                     brush = Brush.linearGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color.White.copy(alpha = 0.24f),
-                                            palette.accent.copy(alpha = 0.18f),
+                                            Color.White.copy(alpha = 0.34f),
+                                            palette.accent.copy(alpha = 0.24f),
                                             Color.Transparent
                                         ),
-                                        start = Offset(x - 40f, 0f),
-                                        end = Offset(x + 80f, size.height)
+                                        start = Offset(x - 36f, 0f),
+                                        end = Offset(x + 76f, size.height)
                                     ),
-                                    blendMode = BlendMode.Screen
+                                    blendMode = BlendMode.SrcAtop
                                 )
                             }
                         },
@@ -250,7 +270,6 @@ fun BootScreen(onEnter: () -> Unit) {
 
             Spacer(Modifier.height(18.dp))
 
-            // Chrome-platinum RUAK wordmark
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.alpha(titleP)
@@ -261,7 +280,9 @@ fun BootScreen(onEnter: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 36.sp,
                     letterSpacing = 12.sp,
-                    color = palette.textPrimary
+                    textAlign = TextAlign.Center,
+                    color = palette.textPrimary,
+                    modifier = Modifier.padding(start = 12.dp)
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -270,12 +291,14 @@ fun BootScreen(onEnter: () -> Unit) {
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
                     letterSpacing = 5.sp,
-                    color = palette.textSecondary
+                    textAlign = TextAlign.Center,
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(start = 5.dp)
                 )
             }
         }
 
-        // Sleek brushed-titanium chamfered ENTER RUAK button
+        // Sleek brushed-titanium chamfered ENTER RUAK -> button (perfect horizontal & vertical centering)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -304,19 +327,20 @@ fun BootScreen(onEnter: () -> Unit) {
                     shape = AkShapes.Button
                 )
                 .clickable(enabled = btnP > 0.15f) { triggerExit() }
-                .padding(horizontal = 36.dp, vertical = 15.dp),
+                .padding(horizontal = 36.dp, vertical = 14.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
             ) {
                 Text(
                     text = "ENTER RUAK",
                     fontFamily = OxaniumFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
-                    letterSpacing = 2.6.sp,
+                    lineHeight = 16.sp,
+                    letterSpacing = 2.4.sp,
                     color = palette.textPrimary
                 )
                 Text(
@@ -324,6 +348,7 @@ fun BootScreen(onEnter: () -> Unit) {
                     fontFamily = OxaniumFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
+                    lineHeight = 16.sp,
                     color = palette.accent
                 )
             }

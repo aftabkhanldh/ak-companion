@@ -118,27 +118,47 @@
 
 .splash-logo-shell {
   position: relative;
-  width: 170px;
-  height: 170px;
-  overflow: hidden;
+  width: 134px;
+  height: 134px;
   opacity: 0;
   transform: scale(0.88);
+}
+.splash-logo-shell::before {
+  content: "";
+  position: absolute;
+  inset: -38px;
   border-radius: 50%;
+  background: radial-gradient(circle, rgba(99, 210, 255, 0.16) 0%, rgba(226, 180, 110, 0.10) 44%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
 }
 #splash-screen.playing .splash-logo-shell {
   animation: ruakLogoIn 1.4s var(--ease-lux) 0.8s forwards;
 }
 .splash-logo-shell img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+  background: transparent;
 }
 .splash-specular {
   position: absolute;
-  inset: -20%;
-  background: linear-gradient(120deg, transparent 36%, rgba(255, 255, 255, 0.30) 49%, rgba(226, 180, 110, 0.22) 54%, transparent 67%);
-  transform: translateX(-110%);
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(120deg, transparent 34%, rgba(255, 255, 255, 0.42) 49%, rgba(226, 180, 110, 0.28) 54%, transparent 69%);
+  background-size: 240% 100%;
+  background-position: -120% 0;
+  -webkit-mask-image: url('../assets/ar-logo.png');
+  mask-image: url('../assets/ar-logo.png');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
   pointer-events: none;
   mix-blend-mode: screen;
 }
@@ -151,8 +171,8 @@
   to   { opacity: 1; transform: scale(1); }
 }
 @keyframes ruakSweep {
-  from { transform: translateX(-115%); }
-  to   { transform: translateX(115%); }
+  from { background-position: 160% 0; }
+  to   { background-position: -160% 0; }
 }
 
 .splash-wordmark {
@@ -190,13 +210,14 @@
 .splash-enter-btn {
   position: absolute;
   bottom: 52px;
-  padding: 15px 38px;
+  padding: 14px 36px;
   background: linear-gradient(90deg, #1a2230 0%, #2a3446 50%, #18202c 100%);
   border: 1px solid rgba(226, 180, 110, 0.72);
   box-shadow: 0 0 28px rgba(226, 180, 110, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   clip-path: polygon(10px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 4px 100%, 0 calc(100% - 4px), 0 10px);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   opacity: 0;
   transform: translateY(12px) scale(0.96);
@@ -213,13 +234,17 @@
   font-family: var(--font-display);
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.22em;
+  line-height: 1;
+  letter-spacing: 0.20em;
   color: var(--text-primary);
 }
 .splash-enter-btn .arrow {
   color: var(--accent);
   font-size: 15px;
+  line-height: 1;
   letter-spacing: 0;
+  display: inline-flex;
+  align-items: center;
 }
 
 @keyframes ruakBtnIn {

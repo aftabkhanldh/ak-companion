@@ -43,6 +43,7 @@ import com.aftabkhan.akcompanion.ui.theme.akPalette
 @Composable
 fun PreferencesScreen(
     state: AkUiState,
+    onBackHome: () -> Unit,
     onOpenDrawer: () -> Unit,
     onReplayIntro: () -> Unit,
     onToggleShowTranscript: () -> Unit,
@@ -65,13 +66,11 @@ fun PreferencesScreen(
             .padding(top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onOpenDrawer, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Outlined.Menu, contentDescription = "Open menu", tint = palette.textPrimary)
-            }
-            Spacer(Modifier.width(6.dp))
-            Text("PREFERENCES", fontFamily = OxaniumFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = 2.2.sp, color = palette.textPrimary)
-        }
+        DrawerRouteTopBar(
+            title = "PREFERENCES",
+            onBackHome = onBackHome,
+            onOpenDrawer = onOpenDrawer
+        )
 
         SectionLabel("Experience")
         AkActionBtn("Replay Intro Sequence", Modifier.fillMaxWidth(), onClick = onReplayIntro)

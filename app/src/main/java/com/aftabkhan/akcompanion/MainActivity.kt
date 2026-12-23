@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,8 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -73,12 +76,6 @@ class MainActivity : FragmentActivity() {
         activeVm?.refreshPermissions()
         if (granted) pendingMicAction?.invoke()
         pendingMicAction = null
-    }
-
-    private val generalPermLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) {
-        activeVm?.refreshPermissions()
     }
 
     private val exportBackupLauncher = registerForActivityResult(
@@ -126,87 +123,96 @@ class MainActivity : FragmentActivity() {
             val uiState by vm.uiState.collectAsState()
 
             LaunchedEffect(uiState.settings.lockScreenMode) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    setShowWhenLocked(uiState.settings.lockScreenMode)
-                    setTurnScreenOn(uiState.settings.lockScreenMode)
-                } else {
-                    @Suppress("DEPRECATION")
-                    if (uiState.settings.lockScreenMode) {
-                        window.addFlags(
-                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                        )
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        setShowWhenLocked(uiState.settings.lockScreenMode)
+                        setTurnScreenOn(uiState.settings.lockScreenMode)
                     } else {
-                        window.clearFlags(
-                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                        )
+                        @Suppress("DEPRECATION")
+                        if (uiState.settings.lockScreenMode) {
+                            window.addFlags(
+                                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                            )
+                        } else {
+                            window.clearFlags(
+                                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                            )
+                        }
                     }
                 }
             }
 
             LaunchedEffect(uiState.settings.keepScreenAwake, uiState.screen) {
-                val keepOn = uiState.settings.keepScreenAwake && uiState.screen == AkScreen.HOME
-                if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                runCatching {
+                    val keepOn = uiState.settings.keepScreenAwake && uiState.screen == AkScreen.HOME
+                    if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
 
             AkTheme(theme = uiState.settings.theme) {
                 RuakRootShell(
                     vm = vm,
                     onRequestVoiceInput = {
-                        val hasPerm = ContextCompat.checkSelfPermission(
-                            this,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
+                        val hasPerm = runCatching {
+                            ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                        }.getOrDefault(false)
                         if (hasPerm) {
                             vm.triggerVoiceInput()
                         } else {
                             pendingMicAction = { vm.triggerVoiceInput() }
-                            audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            runCatching { audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                         }
                     },
-                    onRequestPermission = { perm ->
-                        generalPermLauncher.launch(perm)
-                    },
                     onUnlockVault = { authenticateVault(vm) },
-                    onExportBackup = { exportBackupLauncher.launch("ruak-backup.json") },
-                    onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/plain")) }
+                    onExportBackup = { runCatching { exportBackupLauncher.launch("ruak-backup.json") } },
+                    onImportBackup = { runCatching { importBackupLauncher.launch(arrayOf("application/json", "text/plain")) } },
+                    onExitApp = { finish() }
                 )
             }
         }
     }
 
     private fun authenticateVault(vm: AkViewModel) {
-        val manager = BiometricManager.from(this)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        val status = manager.canAuthenticate(authenticators)
-        if (status != BiometricManager.BIOMETRIC_SUCCESS) {
-            vm.setVaultUnlocked(true)
-            vm.showToast("No device lock enrolled — Vault opened")
-            return
-        }
-        val executor = ContextCompat.getMainExecutor(this)
-        val prompt = BiometricPrompt(
-            this,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    vm.setVaultUnlocked(true)
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    vm.showToast(errString.toString())
-                }
+        runCatching {
+            val manager = BiometricManager.from(this)
+            val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            val status = manager.canAuthenticate(authenticators)
+            if (status != BiometricManager.BIOMETRIC_SUCCESS) {
+                vm.setVaultUnlocked(true)
+                vm.showToast("No device lock enrolled — Vault opened")
+                return
             }
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Memory Vault")
-            .setSubtitle("Verify your identity to access saved memories")
-            .setAllowedAuthenticators(authenticators)
-            .build()
-        prompt.authenticate(info)
+            val executor = ContextCompat.getMainExecutor(this)
+            val prompt = BiometricPrompt(
+                this,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        vm.setVaultUnlocked(true)
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        vm.showToast(errString.toString())
+                    }
+                }
+            )
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Unlock Memory Vault")
+                .setSubtitle("Verify your identity to access saved memories")
+                .setAllowedAuthenticators(authenticators)
+                .build()
+            prompt.authenticate(info)
+        }.onFailure {
+            vm.setVaultUnlocked(true)
+            vm.showToast("Authentication unavailable — Vault opened")
+        }
     }
 
     override fun onResume() {
@@ -220,16 +226,17 @@ class MainActivity : FragmentActivity() {
 private fun RuakRootShell(
     vm: AkViewModel,
     onRequestVoiceInput: () -> Unit,
-    onRequestPermission: (String) -> Unit,
     onUnlockVault: () -> Unit,
     onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
+    onImportBackup: () -> Unit,
+    onExitApp: () -> Unit
 ) {
     val state by vm.uiState.collectAsState()
     val palette = akPalette()
     val snackbarHost = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage
@@ -240,8 +247,41 @@ private fun RuakRootShell(
     }
 
     if (state.screen == AkScreen.BOOT) {
+        BackHandler {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressMs < 2000L) onExitApp()
+            else {
+                lastBackPressMs = now
+                vm.showToast("Press back again to exit RUAK")
+            }
+        }
         BootScreen(onEnter = { vm.navigate(AkScreen.HOME) })
         return
+    }
+
+    // Hierarchical Back Button Handler:
+    // ModalBottomSheet/AlertDialog dismiss natively first -> Close Drawer -> Pop sub-route -> Return Home -> 2s Double-Back Exit
+    BackHandler {
+        when {
+            drawerState.isOpen -> {
+                scope.launch { drawerState.close() }
+            }
+            state.activeRoute == AkRoute.NOTES_CHECKLISTS || state.activeRoute == AkRoute.ROUTINES -> {
+                vm.navigateRoute(AkRoute.TASK_TOOLS)
+            }
+            state.activeRoute != AkRoute.HOME_HUD -> {
+                vm.navigateRoute(AkRoute.HOME_HUD)
+            }
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs < 2000L) {
+                    onExitApp()
+                } else {
+                    lastBackPressMs = now
+                    vm.showToast("Press back again to exit RUAK")
+                }
+            }
+        }
     }
 
     ModalNavigationDrawer(
@@ -280,7 +320,7 @@ private fun RuakRootShell(
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 bottomBar = {
                     BottomDock(
-                        current = state.screen,
+                        currentRoute = state.activeRoute,
                         isMenuOpen = drawerState.isOpen,
                         onSelectScreen = vm::navigate,
                         onOpenMenu = { scope.launch { drawerState.open() } }
@@ -368,6 +408,7 @@ private fun RuakRootShell(
                             )
                             AkRoute.CONVERSATION_HISTORY -> ConversationHistoryScreen(
                                 state = state,
+                                onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onContinueSession = vm::continueChatSession,
                                 onDeleteSession = vm::deleteChatSession,
@@ -375,6 +416,7 @@ private fun RuakRootShell(
                             )
                             AkRoute.AI_ENGINE_SETUP -> AiEngineScreen(
                                 state = state,
+                                onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onSaveConfig = vm::saveGeminiConfig,
                                 onTestConnection = vm::testAiConnection,
@@ -383,11 +425,14 @@ private fun RuakRootShell(
                             )
                             AkRoute.PERMISSIONS -> PermissionsScreen(
                                 state = state,
+                                onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
-                                onRequestPermission = onRequestPermission
+                                onRefreshPermissions = vm::refreshPermissions,
+                                onShowToast = vm::showToast
                             )
                             AkRoute.BACKGROUND_OVERLAY -> BackgroundOverlayScreen(
                                 state = state,
+                                onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onToggleBgService = vm::toggleBackgroundService,
                                 onToggleLockScreen = vm::toggleLockScreenMode,
@@ -397,6 +442,7 @@ private fun RuakRootShell(
                             )
                             AkRoute.PREFERENCES -> PreferencesScreen(
                                 state = state,
+                                onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onReplayIntro = vm::replayIntro,
                                 onToggleShowTranscript = vm::toggleShowLiveTranscript,
@@ -408,6 +454,7 @@ private fun RuakRootShell(
                                 onClearHistory = vm::clearConversationHistory
                             )
                             AkRoute.DEVELOPER_DOSSIER -> ArchitectDossierScreen(
+                                onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onShowToast = vm::showToast
                             )

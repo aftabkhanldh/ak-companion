@@ -52,6 +52,7 @@ import com.aftabkhan.akcompanion.ui.theme.akPalette
 @Composable
 fun AiEngineScreen(
     state: AkUiState,
+    onBackHome: () -> Unit,
     onOpenDrawer: () -> Unit,
     onSaveConfig: (String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
@@ -93,13 +94,11 @@ fun AiEngineScreen(
             .padding(top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onOpenDrawer, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Outlined.Menu, contentDescription = "Open menu", tint = palette.textPrimary)
-            }
-            Spacer(Modifier.width(6.dp))
-            Text("AI ENGINE & API SETUP", fontFamily = OxaniumFont, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, letterSpacing = 1.8.sp, color = palette.textPrimary)
-        }
+        DrawerRouteTopBar(
+            title = "AI ENGINE & API SETUP",
+            onBackHome = onBackHome,
+            onOpenDrawer = onOpenDrawer
+        )
 
         // Live Status Header
         Row(

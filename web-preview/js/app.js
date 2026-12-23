@@ -211,11 +211,49 @@
   function openDrawer(show) {
     $('#nav-drawer').classList.toggle('open', show);
     $('#drawer-backdrop').classList.toggle('open', show);
-    $('#dock-menu-btn').classList.toggle('active', show);
+    const routeMeta = ROUTES.find(r => r.id === activeRoute) || ROUTES[0];
+    $('#dock-menu-btn').classList.toggle('active', show || routeMeta.tab === null);
   }
 
-  function navigateRoute(routeId) {
+  function handleBackStep() {
+    if ($('#confirm-modal').classList.contains('open')) {
+      $('#confirm-modal').classList.remove('open');
+      confirmCallback = null;
+      return true;
+    }
+    if ($('#memory-modal').classList.contains('open')) {
+      $('#memory-modal').classList.remove('open');
+      return true;
+    }
+    if ($('#chat-sheet').classList.contains('open')) {
+      openChatSheet(false);
+      return true;
+    }
+    if ($('#tool-sheet').classList.contains('open')) {
+      closeToolSheet();
+      return true;
+    }
+    if ($('#nav-drawer').classList.contains('open')) {
+      openDrawer(false);
+      return true;
+    }
+    if (activeRoute === 'notes' || activeRoute === 'routines') {
+      navigateRoute('tasks', false);
+      return true;
+    }
+    if (activeRoute !== 'home') {
+      navigateRoute('home', false);
+      return true;
+    }
+    return false;
+  }
+
+  function navigateRoute(routeId, pushHist = true) {
+    const prevRoute = activeRoute;
     activeRoute = routeId;
+    if (pushHist && routeId !== prevRoute && routeId !== 'home' && window.history && window.history.pushState) {
+      try { window.history.pushState({ ruakRoute: routeId }, ''); } catch {}
+    }
     if (routeId !== 'history') viewingSessionId = null;
     const screenMap = {
       home: 'home',
@@ -247,7 +285,9 @@
     }
 
     const routeMeta = ROUTES.find(r => r.id === routeId) || ROUTES[0];
+    const isMenuRoute = routeMeta.tab === null;
     $$('.dock-item[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === routeMeta.tab));
+    $('#dock-menu-btn').classList.toggle('active', isMenuRoute);
     if (screen === 'module') renderModuleRoute(routeId);
     if (screen === 'vault') renderMemories();
     if (screen === 'studio' && activeStudioTab === 'themes') paintThemeSwatches();
@@ -1322,8 +1362,13 @@
       reader.readAsText(file);
     });
 
-    // Module back
+    // Module & Dossier back + browser Back / Escape hierarchy
     $('#module-home-btn').addEventListener('click', () => navigateRoute('home'));
+    $('#dossier-back-btn').addEventListener('click', () => navigateRoute('home'));
+    window.addEventListener('popstate', () => { handleBackStep(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && handleBackStep()) e.preventDefault();
+    });
 
     requestAnimationFrame(tick);
   }
