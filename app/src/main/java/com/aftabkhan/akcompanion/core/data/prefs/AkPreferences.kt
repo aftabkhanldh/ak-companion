@@ -29,6 +29,10 @@ data class AkSettingsState(
     val floatingOverlayEnabled: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val keepScreenAwake: Boolean = false,
+    val showLiveTranscript: Boolean = true,
+    val hapticFeedback: Boolean = true,
+    val biometricVaultLock: Boolean = false,
+    val smartFallback429: Boolean = true,
     val voiceConfig: VoiceConfig = VoiceConfig(),
     val geminiModel: String = "gemini-2.5-flash"
 )
@@ -47,6 +51,10 @@ class AkPreferences(private val context: Context) {
         val FLOATING_OVERLAY = booleanPreferencesKey("floating_overlay_enabled")
         val AUTO_START_BOOT = booleanPreferencesKey("auto_start_boot")
         val KEEP_AWAKE = booleanPreferencesKey("keep_screen_awake")
+        val SHOW_TRANSCRIPT = booleanPreferencesKey("show_live_transcript")
+        val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
+        val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_vault_lock")
+        val SMART_FALLBACK_429 = booleanPreferencesKey("smart_fallback_429")
         val VOICE_SPEED = floatPreferencesKey("voice_speed")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch")
         val VOICE_TONE = stringPreferencesKey("voice_tone")
@@ -68,6 +76,10 @@ class AkPreferences(private val context: Context) {
             floatingOverlayEnabled = p[Keys.FLOATING_OVERLAY] ?: false,
             autoStartOnBoot = p[Keys.AUTO_START_BOOT] ?: false,
             keepScreenAwake = p[Keys.KEEP_AWAKE] ?: false,
+            showLiveTranscript = p[Keys.SHOW_TRANSCRIPT] ?: true,
+            hapticFeedback = p[Keys.HAPTIC_FEEDBACK] ?: true,
+            biometricVaultLock = p[Keys.BIOMETRIC_LOCK] ?: false,
+            smartFallback429 = p[Keys.SMART_FALLBACK_429] ?: true,
             voiceConfig = VoiceConfig(
                 speed = (p[Keys.VOICE_SPEED] ?: 1.0f).coerceIn(0.75f, 1.50f),
                 pitch = (p[Keys.VOICE_PITCH] ?: 0.96f).coerceIn(0.75f, 1.35f),
@@ -124,6 +136,10 @@ class AkPreferences(private val context: Context) {
     suspend fun setFloatingOverlayEnabled(enabled: Boolean) { context.akDataStore.edit { it[Keys.FLOATING_OVERLAY] = enabled } }
     suspend fun setAutoStartOnBoot(enabled: Boolean) { context.akDataStore.edit { it[Keys.AUTO_START_BOOT] = enabled } }
     suspend fun setKeepScreenAwake(enabled: Boolean) { context.akDataStore.edit { it[Keys.KEEP_AWAKE] = enabled } }
+    suspend fun setShowLiveTranscript(enabled: Boolean) { context.akDataStore.edit { it[Keys.SHOW_TRANSCRIPT] = enabled } }
+    suspend fun setHapticFeedback(enabled: Boolean) { context.akDataStore.edit { it[Keys.HAPTIC_FEEDBACK] = enabled } }
+    suspend fun setBiometricVaultLock(enabled: Boolean) { context.akDataStore.edit { it[Keys.BIOMETRIC_LOCK] = enabled } }
+    suspend fun setSmartFallback429(enabled: Boolean) { context.akDataStore.edit { it[Keys.SMART_FALLBACK_429] = enabled } }
     suspend fun setGeminiModel(model: String) { context.akDataStore.edit { it[Keys.GEMINI_MODEL] = model.trim().ifBlank { "gemini-2.5-flash" } } }
 
     suspend fun setVoiceConfig(config: VoiceConfig) {

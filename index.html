@@ -18,8 +18,9 @@
   <div id="mode-tint-layer" aria-hidden="true"></div>
   <div id="torch-overlay"><button type="button" id="torch-off-btn" class="torch-off-btn">TURN OFF FLASHLIGHT</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
+  <input id="import-json-input" type="file" accept=".json,application/json" style="display:none" />
 
-  <!-- Optional Live Floating Core Orb Preview (toggled in Background & Overlay) -->
+  <!-- Optional Live Floating Core Orb Preview -->
   <button type="button" id="floating-core-orb" aria-label="Summon RUAK">
     <span class="orb-ring"><span class="orb-core"></span></span>
   </button>
@@ -72,7 +73,6 @@
         <div class="home-frame">
           <h1 class="sr-only">RUAK AI Companion</h1>
 
-          <!-- 1. Top Header Bar -->
           <header class="home-topbar">
             <div class="topbar-left">
               <button type="button" id="open-drawer-btn" class="menu-icon-btn" aria-label="Open menu">
@@ -87,12 +87,10 @@
             </button>
           </header>
 
-          <!-- 2. Centerpiece Living Core Hero -->
           <div class="hero-stage">
             <canvas id="hero-core-canvas" aria-label="RUAK Core"></canvas>
           </div>
 
-          <!-- 3. Curved Radial Mode Dial -->
           <div class="mode-dial-wrap">
             <svg id="mode-dial-svg" viewBox="0 0 400 28" preserveAspectRatio="none">
               <path id="mode-dial-base-arc" d="M 16 6 Q 200 30 384 6" fill="none" stroke="#2e3b50" stroke-width="1.4" />
@@ -106,10 +104,8 @@
             </div>
           </div>
 
-          <!-- 4. Dynamic Reply Slot (Hidden until active) -->
           <div id="reply-slot" title="Open conversation"></div>
 
-          <!-- 5. 2x2 High-Contrast Quick-Action Grid -->
           <div class="quick-grid">
             <button type="button" id="tile-voice-call" class="ceramic-tile quick-tile">
               <span class="tile-icon-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/></svg></span>
@@ -129,7 +125,6 @@
             </button>
           </div>
 
-          <!-- 6. Bottom Voice Console & Continuous Fluid Sine-Wave Bar -->
           <div class="voice-console">
             <div class="ceramic-panel console-rail">
               <canvas id="waveform-canvas" aria-hidden="true"></canvas>
@@ -161,7 +156,6 @@
             <button type="button" class="seg-btn" role="tab" data-studio-tab="voice">VOICE</button>
           </div>
 
-          <!-- A. Full-Width Swipeable Morph Lab Carousel -->
           <div id="studio-pane-avatars" class="studio-pane active">
             <div id="avatar-carousel-viewport" class="carousel-viewport">
               <div id="avatar-carousel-track" class="carousel-track"></div>
@@ -173,12 +167,10 @@
             </div>
           </div>
 
-          <!-- B. 2-Column Untruncated Theme Spectrum Cards -->
           <div id="studio-pane-themes" class="studio-pane">
             <div id="theme-grid" class="theme-grid"></div>
           </div>
 
-          <!-- C. Voice & Audio Lab -->
           <div id="studio-pane-voice" class="studio-pane">
             <div class="ceramic-panel panel-pad">
               <div class="slider-row">
@@ -203,13 +195,11 @@
                 <button type="button" class="pill-btn" data-tone="Sharp">Sharp</button>
                 <button type="button" class="pill-btn" data-tone="Whisper">Whisper</button>
               </div>
-
               <div class="sec-label" style="margin-top:4px">Voice Accent</div>
               <div class="pill-wrap">
                 <button type="button" class="pill-btn" data-lang="en-IN">English (India)</button>
                 <button type="button" class="pill-btn" data-lang="hi-IN">Hindi / Hinglish</button>
               </div>
-
               <div class="sec-label" style="margin-top:4px">Hands-Free Pause Sensitivity</div>
               <div class="pill-wrap">
                 <button type="button" class="pill-btn" data-pause="Fast">Fast</button>
@@ -223,7 +213,7 @@
         </div>
       </section>
 
-      <!-- TASKS & UTILITIES — TELEMETRY + 2-COL 9-TOOL GRID / NOTES / ROUTINES -->
+      <!-- TASKS & UTILITIES -->
       <section id="screen-tasks" class="screen" aria-label="Tasks">
         <div class="screen-inner" id="tasks-hub-view">
           <header class="route-header">
@@ -233,7 +223,6 @@
             <div class="route-title">TASKS</div>
           </header>
 
-          <!-- Live Telemetry Header Strip -->
           <div class="ceramic-panel telemetry-strip">
             <div class="telemetry-item">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="6" y="4" width="12" height="17"/><path d="M9 2h6"/></svg>
@@ -249,7 +238,6 @@
             </div>
           </div>
 
-          <!-- 2-Column Chamfered 9-Tool Grid -->
           <div class="tool-grid">
             <button type="button" class="ceramic-tile tool-tile" data-tool="alarm">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3L2 6M19 3l3 3"/></svg>
@@ -290,7 +278,6 @@
           </div>
         </div>
 
-        <!-- Dedicated Notes & Checklists View -->
         <div class="screen-inner" id="notes-view" style="display:none">
           <div class="page-head">
             <div class="page-title" style="font-size:21px">Notes &amp; Checklists</div>
@@ -303,7 +290,6 @@
           <div id="task-list" style="display:flex;flex-direction:column;gap:8px"></div>
         </div>
 
-        <!-- Dedicated Routines & Reminders View -->
         <div class="screen-inner" id="routines-view" style="display:none">
           <div class="page-head">
             <div class="page-title" style="font-size:21px">Routines &amp; Reminders</div>
@@ -322,37 +308,96 @@
         </div>
       </section>
 
-      <!-- VAULT ROUTE -->
-      <section id="screen-vault" class="screen" aria-label="Vault">
+      <!-- MEMORY VAULT (TIMELINE + ZERO FAKE DATA + BIOMETRIC LOCK GATE) -->
+      <section id="screen-vault" class="screen" aria-label="Memory Vault">
         <div class="screen-inner">
-          <div class="page-head">
-            <div><div class="page-title">Vault</div><div class="page-sub">Saved context and personal notes.</div></div>
+          <header class="route-header" style="justify-content:space-between">
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              </button>
+              <div class="route-title">MEMORY VAULT</div>
+            </div>
             <span id="vault-count" class="page-eyebrow">0</span>
+          </header>
+
+          <div id="vault-lock-gate" class="ceramic-panel empty-box" style="display:none">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.75"><rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            <div style="font-family:var(--font-display);font-size:19px;font-weight:600;color:var(--text-primary)">Vault Locked</div>
+            <div>Authenticate to view or edit saved memories.</div>
+            <button type="button" id="vault-unlock-btn" class="ruak-btn solid">UNLOCK VAULT</button>
           </div>
-          <div class="row-gap">
-            <input id="vault-search" type="search" class="ruak-input" placeholder="Search memories" />
-            <button type="button" id="vault-add-btn" class="ruak-btn">+ Add</button>
+
+          <div id="vault-unlocked-area" style="display:flex;flex-direction:column;gap:12px">
+            <div class="row-gap">
+              <input id="vault-search" type="search" class="ruak-input" placeholder="Search memories..." />
+              <button type="button" id="vault-add-btn" class="ruak-btn solid">+ NEW</button>
+            </div>
+            <div id="vault-cat-bar" class="pill-wrap" style="flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px"></div>
+            <div id="vault-list" class="timeline-stack"></div>
           </div>
-          <div id="vault-cat-bar" class="pill-wrap"></div>
-          <div id="vault-list" style="display:flex;flex-direction:column;gap:10px"></div>
         </div>
       </section>
 
-      <!-- DOSSIER ROUTE -->
+      <!-- DEVELOPER DOSSIER — ANIMATED 3D TITANIUM FRAME + 7 CHAPTERS + NAZM + ECOSYSTEM -->
       <section id="screen-dossier" class="screen" aria-label="Developer Dossier">
-        <div class="screen-inner">
-          <div class="page-title">Developer Dossier</div>
-          <div class="ceramic-panel panel-pad">
-            <div id="dossier-name" style="font-family:var(--font-display);font-size:26px;font-weight:600">Aftab Khan</div>
-            <div id="dossier-identity" class="page-sub"></div>
-            <div id="dossier-motto" class="page-eyebrow" style="display:inline-flex;align-self:flex-start;padding:6px 12px;border:1px solid var(--accent);background:rgba(var(--accent-rgb),0.12)"></div>
-            <div class="sec-label" style="margin-top:6px">Projects</div>
-            <div id="dossier-builds" style="display:flex;flex-direction:column;gap:10px"></div>
+        <div class="screen-inner" style="max-width:520px;gap:18px">
+          <header class="dossier-topbar">
+            <div class="topbar-left">
+              <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              </button>
+              <img src="./web-preview/assets/ar-logo.png" alt="RUAK emblem" class="brand-ar-mark" />
+              <span class="brand-ruak-title">RUAK</span>
+            </div>
+            <span class="dossier-badge"><span class="dot"></span>ARCHITECT DOSSIER</span>
+          </header>
+
+          <!-- Sculpted 3D Animated Titanium Frame -->
+          <div class="portrait-3d-shell">
+            <svg class="portrait-vents" viewBox="0 0 400 465" preserveAspectRatio="none" aria-hidden="true">
+              <g stroke="rgba(124,138,158,0.55)" stroke-width="2" stroke-linecap="round">
+                <line x1="48" y1="3" x2="43" y2="9"/><line x1="58" y1="3" x2="53" y2="9"/><line x1="68" y1="3" x2="63" y2="9"/>
+                <line x1="352" y1="3" x2="357" y2="9"/><line x1="342" y1="3" x2="347" y2="9"/><line x1="332" y1="3" x2="337" y2="9"/>
+                <line x1="48" y1="462" x2="43" y2="456"/><line x1="58" y1="462" x2="53" y2="456"/><line x1="68" y1="462" x2="63" y2="456"/>
+                <line x1="352" y1="462" x2="357" y2="456"/><line x1="342" y1="462" x2="347" y2="456"/><line x1="332" y1="462" x2="337" y2="456"/>
+              </g>
+              <g stroke="rgba(226,180,110,0.48)" stroke-width="2" stroke-linecap="round">
+                <line x1="5" y1="24" x2="24" y2="5"/><line x1="376" y1="5" x2="395" y2="24"/>
+                <line x1="5" y1="441" x2="24" y2="460"/><line x1="376" y1="460" x2="395" y2="441"/>
+              </g>
+            </svg>
+            <div class="portrait-3d-inner-rim">
+              <div class="portrait-3d-well">
+                <img src="./web-preview/assets/architect-portrait.jpg" alt="Aftab Khan portrait" />
+                <div class="portrait-hud-overlay">
+                  <div id="dossier-name" class="dossier-hero-name">AFTAB KHAN</div>
+                  <div id="dossier-subtitle" class="dossier-hero-sub"></div>
+                  <div id="dossier-pills" class="dossier-pill-row"></div>
+                </div>
+              </div>
+            </div>
           </div>
+
+          <p id="dossier-summary" class="dossier-summary-text"></p>
+
+          <div class="dossier-sec-row">
+            <span>THE UNTOLD STORY — 7 CHAPTERS</span>
+            <div class="dossier-sec-rule"></div>
+          </div>
+          <div id="dossier-chapters" class="timeline-stack"></div>
+
+          <div id="dossier-nazm" class="nazm-shell"></div>
+
+          <div class="dossier-sec-row">
+            <span>DIGITAL ECOSYSTEM</span>
+            <div class="dossier-sec-rule"></div>
+          </div>
+          <div id="dossier-builds" style="display:flex;flex-direction:column;gap:10px"></div>
         </div>
       </section>
 
-      <!-- SECONDARY DRAWER ROUTES (PERMISSIONS, BACKGROUND & OVERLAY, AI SETUP, HISTORY, PREFERENCES) -->
+      <!-- SECONDARY DRAWER ROUTES (HISTORY, AI ENGINE, PERMISSIONS, OVERLAY, PREFERENCES) -->
       <section id="screen-module" class="screen" aria-label="Module">
         <div class="screen-inner">
           <div class="page-head">
@@ -420,17 +465,29 @@
     </div>
   </aside>
 
-  <!-- MEMORY MODAL -->
-  <div id="memory-modal" class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="ceramic-panel modal-card">
+  <!-- MEMORY ADD/EDIT BOTTOM SHEET -->
+  <div id="memory-modal" class="modal-backdrop" role="dialog" aria-modal="true" style="align-items:flex-end;padding:0">
+    <div class="ceramic-panel modal-card" style="width:min(540px,100vw);max-height:86vh;overflow-y:auto;padding-bottom:24px">
       <div id="mem-modal-title" class="sheet-title">New Memory</div>
       <select id="mem-cat" class="ruak-select"></select>
       <input id="mem-title" class="ruak-input" placeholder="Title" />
-      <textarea id="mem-content" class="ruak-textarea" placeholder="Details"></textarea>
-      <label class="row-gap" style="font-size:15px;color:var(--text-secondary)"><input id="mem-pin" type="checkbox" class="task-check" /> Pin memory</label>
+      <textarea id="mem-content" class="ruak-textarea" placeholder="Details RUAK should remember"></textarea>
+      <label class="row-gap" style="font-size:15px;color:var(--text-secondary)"><input id="mem-pin" type="checkbox" class="task-check" /> Pin memory for priority recall</label>
       <div class="row-gap">
         <button type="button" id="mem-cancel" class="ruak-btn secondary" style="flex:1">Cancel</button>
         <button type="button" id="mem-save" class="ruak-btn solid" style="flex:1">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- REUSABLE CONFIRMATION DIALOG -->
+  <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="ceramic-panel modal-card">
+      <div id="confirm-title" class="sheet-title">Confirm</div>
+      <div id="confirm-msg" style="font-size:15px;color:var(--text-secondary)"></div>
+      <div class="row-gap">
+        <button type="button" id="confirm-cancel" class="ruak-btn secondary" style="flex:1">Cancel</button>
+        <button type="button" id="confirm-ok" class="ruak-btn danger-text" style="flex:1">Confirm</button>
       </div>
     </div>
   </div>

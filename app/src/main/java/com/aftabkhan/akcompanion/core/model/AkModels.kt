@@ -164,12 +164,20 @@ enum class PauseSensitivity(val label: String, val silenceMs: Long) {
 
 object MemoryCategories {
     val ALL = listOf(
-        "Core Identity",
-        "Routine & Preferences",
-        "Active Projects",
-        "Key Moments",
-        "Custom Notes"
+        "Identity",
+        "Preferences",
+        "Projects",
+        "Moments",
+        "Notes"
     )
+
+    fun normalize(raw: String): String = when (raw.trim()) {
+        "Core Identity", "Identity" -> "Identity"
+        "Routine & Preferences", "Preferences" -> "Preferences"
+        "Active Projects", "Projects" -> "Projects"
+        "Key Moments", "Moments" -> "Moments"
+        else -> "Notes"
+    }
 }
 
 data class VoiceConfig(

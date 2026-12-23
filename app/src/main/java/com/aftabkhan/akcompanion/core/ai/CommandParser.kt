@@ -13,6 +13,7 @@ sealed interface ParsedCommand {
     data class AddMemory(val content: String) : ParsedCommand
     data class Search(val query: String) : ParsedCommand
     data object Telemetry : ParsedCommand
+    data object LockScreen : ParsedCommand
     data class SwitchTheme(val theme: EnvironmentTheme) : ParsedCommand
 }
 
@@ -21,6 +22,10 @@ object CommandParser {
     fun parse(rawText: String): ParsedCommand? {
         val text = rawText.trim()
         val low = text.lowercase(Locale.ROOT)
+
+        if (Regex("(lock screen|screen lock|lock phone|phone lock)").containsMatchIn(low)) {
+            return ParsedCommand.LockScreen
+        }
 
         if (Regex("(flashlight|torch|light)").containsMatchIn(low)) {
             if (Regex("(on|chalu|jala|start)").containsMatchIn(low)) return ParsedCommand.Torch(true)
@@ -79,6 +84,18 @@ object CommandParser {
         }
         if (Regex("(event horizon|horizon)\\s*(mode|theme)?").containsMatchIn(low)) {
             return ParsedCommand.SwitchTheme(EnvironmentTheme.EVENT_HORIZON)
+        }
+        if (Regex("(solar bronze|bronze)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.SOLAR_BRONZE)
+        }
+        if (Regex("(crimson stealth|crimson)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.CRIMSON_STEALTH)
+        }
+        if (Regex("(twilight slate|twilight)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.TWILIGHT_SLATE)
+        }
+        if (Regex("(titanium mist|titanium)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.TITANIUM_MIST)
         }
         if (Regex("(void cyan|cyan)\\s*(mode|theme)?").containsMatchIn(low)) {
             return ParsedCommand.SwitchTheme(EnvironmentTheme.VOID_CYAN)

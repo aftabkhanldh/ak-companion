@@ -1431,3 +1431,331 @@ input[type="range"].ruak-slider::-webkit-slider-thumb {
   background: var(--accent);
 }
 
+/* ==========================================================================
+   PART 3 — SCULPTED 3D ANIMATED TITANIUM DEVELOPER DOSSIER FRAME
+   ========================================================================== */
+@property --ruak-trace {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes ruakBorderSpin {
+  to { --ruak-trace: 360deg; }
+}
+@keyframes ruakRimBreathe {
+  0%, 100% { box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.24), inset 0 0 16px rgba(var(--accent-rgb), 0.14); }
+  50%      { box-shadow: 0 0 32px rgba(var(--accent-rgb), 0.50), inset 0 0 24px rgba(var(--accent-rgb), 0.28); }
+}
+
+.dossier-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 48px;
+}
+.dossier-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.62);
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.dossier-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+/* Multi-tiered 3D brushed titanium octagonal housing */
+.portrait-3d-shell {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 10px;
+  background: linear-gradient(135deg, #434e5e 0%, #181e28 28%, #2b3442 52%, #11151d 76%, #3e4857 100%);
+  clip-path: polygon(22px 0, calc(100% - 22px) 0, 100% 22px, 100% calc(100% - 22px), calc(100% - 22px) 100%, 22px 100%, 0 calc(100% - 22px), 0 22px);
+  animation: ruakRimBreathe 3.2s ease-in-out infinite;
+}
+/* Live 60fps dual-energy light trace traveling around perimeter */
+.portrait-3d-shell::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  background: conic-gradient(
+    from var(--ruak-trace),
+    transparent 0deg,
+    rgba(var(--accent-rgb), 0.95) 26deg,
+    #fff1d0 48deg,
+    rgba(var(--accent-rgb), 0.30) 76deg,
+    transparent 110deg,
+    transparent 188deg,
+    rgba(var(--accent-secondary-rgb), 0.88) 212deg,
+    rgba(255, 255, 255, 0.72) 232deg,
+    transparent 258deg,
+    transparent 360deg
+  );
+  animation: ruakBorderSpin 4.8s linear infinite;
+  pointer-events: none;
+}
+.portrait-3d-inner-rim {
+  position: relative;
+  z-index: 1;
+  padding: 3px;
+  background: #06080b;
+  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+}
+.portrait-3d-well {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 0.86 / 1;
+  overflow: hidden;
+  background: #05070a;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+}
+.portrait-3d-well img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+.portrait-3d-well::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 35%, transparent 45%, rgba(0, 0, 0, 0.42) 100%),
+    linear-gradient(180deg, transparent 42%, rgba(6, 9, 14, 0.82) 72%, rgba(5, 7, 10, 0.98) 100%);
+  pointer-events: none;
+}
+.portrait-hud-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 14px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dossier-hero-name {
+  font-family: var(--font-display);
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+  line-height: 1.08;
+}
+.dossier-hero-sub {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  color: var(--accent);
+}
+.dossier-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.dossier-cred-pill {
+  padding: 4px 8px;
+  background: linear-gradient(180deg, #252e3c 0%, #10151e 100%);
+  border: 1px solid rgba(var(--accent-rgb), 0.58);
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+.dossier-summary-text {
+  font-size: 15px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 0 4px;
+}
+
+/* Precision corner vent ticks overlay */
+.portrait-vents {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.dossier-sec-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dossier-sec-row span {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.dossier-sec-rule {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.8), transparent);
+}
+
+/* 3D Beveled Animated Timeline (Chapters & Vault) */
+.timeline-stack {
+  display: flex;
+  flex-direction: column;
+}
+.tl-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.tl-rail {
+  width: 22px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tl-line-top { width: 2px; height: 22px; background: rgba(var(--accent-rgb), 0.55); }
+.tl-line-bot { width: 2px; flex: 1; background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.55), rgba(var(--accent-rgb), 0.22)); }
+.tl-node {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: rgba(var(--accent-rgb), 0.20);
+  border: 1.2px solid rgba(var(--accent-rgb), 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 200ms, box-shadow 200ms;
+}
+.tl-node::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tl-row.active .tl-node {
+  transform: scale(1.22);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.75);
+}
+.tl-row.vault-normal .tl-line-top,
+.tl-row.vault-normal .tl-line-bot { background: var(--border); }
+.tl-row.vault-normal .tl-node { background: rgba(var(--accent-secondary-rgb), 0.20); border-color: var(--accent-secondary); }
+.tl-row.vault-normal .tl-node::after { background: var(--accent-secondary); }
+
+.tl-card-wrap {
+  position: relative;
+  flex: 1;
+  margin-bottom: 12px;
+  padding: 1.2px;
+  background: linear-gradient(180deg, var(--border), rgba(var(--accent-rgb), 0.26));
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px);
+  overflow: hidden;
+}
+.tl-row.active .tl-card-wrap {
+  background: conic-gradient(from var(--ruak-trace), rgba(var(--accent-rgb), 0.35), #fff0ce, rgba(var(--accent-rgb), 0.95), rgba(var(--accent-rgb), 0.30));
+  animation: ruakBorderSpin 4.2s linear infinite;
+}
+.tl-card-inner {
+  width: 100%;
+  background: linear-gradient(180deg, var(--chip-fill), var(--surface));
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+  padding: 13px 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tl-era { font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--accent); }
+.tl-title { font-family: var(--font-display); font-size: 15.5px; font-weight: 600; color: var(--text-primary); }
+.tl-preview { font-size: 13.5px; color: var(--text-secondary); line-height: 1.4; }
+.tl-body {
+  display: none;
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(var(--accent-rgb), 0.30);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.tl-row.active .tl-body { display: block; }
+
+/* Signature Nazm 3D Card */
+.nazm-shell {
+  position: relative;
+  padding: 1.3px;
+  background: conic-gradient(from var(--ruak-trace), rgba(var(--accent-rgb), 0.25), rgba(var(--accent-rgb), 0.92), rgba(var(--accent-rgb), 0.25));
+  animation: ruakBorderSpin 6s linear infinite;
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+}
+.nazm-inner {
+  background: linear-gradient(180deg, #141923, #0a0d13);
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nazm-text {
+  font-size: 15px;
+  font-style: italic;
+  line-height: 1.58;
+  color: var(--text-primary);
+  white-space: pre-line;
+}
+
+.eco-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px;
+  background: linear-gradient(180deg, var(--chip-fill), var(--surface));
+  border: 1px solid rgba(var(--accent-rgb), 0.40);
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px);
+  text-align: left;
+  transition: border-color 180ms;
+}
+.eco-card.static { border-color: var(--border); }
+.eco-card:hover:not(.static) { border-color: var(--accent); }
+
+.danger-text { color: var(--danger) !important; border-color: rgba(224, 108, 117, 0.42) !important; }
+.input-eye-wrap { position: relative; display: flex; align-items: center; }
+.input-eye-wrap .ruak-input { padding-right: 44px; }
+.eye-toggle-btn {
+  position: absolute;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+.about-footer {
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: var(--text-secondary);
+  padding: 12px 0 8px;
+}
+
+#vault-cat-bar { scrollbar-width: none; -ms-overflow-style: none; }
+#vault-cat-bar::-webkit-scrollbar { display: none; }
+
+

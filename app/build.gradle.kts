@@ -13,8 +13,8 @@ android {
         applicationId = "com.aftabkhan.akcompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0-ruak"
+        versionCode = 3
+        versionName = "1.0.0-ruak"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -110,8 +110,9 @@ dependencies {
     ksp("androidx.room:room-compiler:$roomVersion")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // Secure API Key Storage
+    // Secure API Key Storage & Biometric Vault Lock
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // HTTP Client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

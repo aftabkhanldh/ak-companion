@@ -6,11 +6,12 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -35,28 +36,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.ui.components.AnimatedBackgroundCanvas
 import com.aftabkhan.akcompanion.ui.components.BottomDock
 import com.aftabkhan.akcompanion.ui.components.RuakDrawerSheet
+import com.aftabkhan.akcompanion.ui.screens.AiEngineScreen
 import com.aftabkhan.akcompanion.ui.screens.ArchitectDossierScreen
 import com.aftabkhan.akcompanion.ui.screens.BackgroundOverlayScreen
 import com.aftabkhan.akcompanion.ui.screens.BootScreen
 import com.aftabkhan.akcompanion.ui.screens.CommandCoreScreen
+import com.aftabkhan.akcompanion.ui.screens.ConversationHistoryScreen
 import com.aftabkhan.akcompanion.ui.screens.HomeScreen
 import com.aftabkhan.akcompanion.ui.screens.MemoryVaultScreen
-import com.aftabkhan.akcompanion.ui.screens.ModuleRouteScreen
 import com.aftabkhan.akcompanion.ui.screens.PermissionsScreen
+import com.aftabkhan.akcompanion.ui.screens.PreferencesScreen
 import com.aftabkhan.akcompanion.ui.screens.StudioScreen
 import com.aftabkhan.akcompanion.ui.state.AkViewModel
 import com.aftabkhan.akcompanion.ui.theme.AkShapes
 import com.aftabkhan.akcompanion.ui.theme.AkTheme
 import com.aftabkhan.akcompanion.ui.theme.akPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private var pendingMicAction: (() -> Unit)? = null
     private var activeVm: AkViewModel? = null
@@ -75,6 +81,38 @@ class MainActivity : ComponentActivity() {
         activeVm?.refreshPermissions()
     }
 
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val vm = activeVm ?: return@registerForActivityResult
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val json = vm.exportBackupJson()
+                contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }.onSuccess {
+                vm.showToast("Backup exported")
+            }.onFailure {
+                vm.showToast("Export failed")
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val vm = activeVm ?: return@registerForActivityResult
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                vm.importBackupJson(raw)
+            }.onFailure {
+                vm.showToast("Could not read backup file")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -87,7 +125,6 @@ class MainActivity : ComponentActivity() {
             activeVm = vm
             val uiState by vm.uiState.collectAsState()
 
-            // Dynamically apply Lock-Screen Mode & Keep Screen Awake flags
             LaunchedEffect(uiState.settings.lockScreenMode) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                     setShowWhenLocked(uiState.settings.lockScreenMode)
@@ -131,10 +168,45 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestPermission = { perm ->
                         generalPermLauncher.launch(perm)
-                    }
+                    },
+                    onUnlockVault = { authenticateVault(vm) },
+                    onExportBackup = { exportBackupLauncher.launch("ruak-backup.json") },
+                    onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/plain")) }
                 )
             }
         }
+    }
+
+    private fun authenticateVault(vm: AkViewModel) {
+        val manager = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val status = manager.canAuthenticate(authenticators)
+        if (status != BiometricManager.BIOMETRIC_SUCCESS) {
+            vm.setVaultUnlocked(true)
+            vm.showToast("No device lock enrolled — Vault opened")
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    vm.setVaultUnlocked(true)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    vm.showToast(errString.toString())
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Memory Vault")
+            .setSubtitle("Verify your identity to access saved memories")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(info)
     }
 
     override fun onResume() {
@@ -148,7 +220,10 @@ class MainActivity : ComponentActivity() {
 private fun RuakRootShell(
     vm: AkViewModel,
     onRequestVoiceInput: () -> Unit,
-    onRequestPermission: (String) -> Unit
+    onRequestPermission: (String) -> Unit,
+    onUnlockVault: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit
 ) {
     val state by vm.uiState.collectAsState()
     val palette = akPalette()
@@ -284,10 +359,27 @@ private fun RuakRootShell(
                             )
                             AkRoute.MEMORY_VAULT -> MemoryVaultScreen(
                                 state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onUnlockVault = onUnlockVault,
                                 onAddMemory = vm::addMemory,
                                 onUpdateMemory = vm::updateMemory,
                                 onDeleteMemory = vm::deleteMemory,
                                 onTogglePin = vm::togglePinMemory
+                            )
+                            AkRoute.CONVERSATION_HISTORY -> ConversationHistoryScreen(
+                                state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onContinueSession = vm::continueChatSession,
+                                onDeleteSession = vm::deleteChatSession,
+                                onShowToast = vm::showToast
+                            )
+                            AkRoute.AI_ENGINE_SETUP -> AiEngineScreen(
+                                state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onSaveConfig = vm::saveGeminiConfig,
+                                onTestConnection = vm::testAiConnection,
+                                onClearKey = vm::clearGeminiKey,
+                                onToggleSmartFallback = vm::toggleSmartFallback429
                             )
                             AkRoute.PERMISSIONS -> PermissionsScreen(
                                 state = state,
@@ -303,19 +395,21 @@ private fun RuakRootShell(
                                 onToggleAutoBoot = vm::toggleAutoStartOnBoot,
                                 onToggleKeepAwake = vm::toggleKeepScreenAwake
                             )
-                            AkRoute.DEVELOPER_DOSSIER -> ArchitectDossierScreen()
-                            AkRoute.AI_ENGINE_SETUP,
-                            AkRoute.CONVERSATION_HISTORY,
-                            AkRoute.PREFERENCES -> ModuleRouteScreen(
-                                route = route,
+                            AkRoute.PREFERENCES -> PreferencesScreen(
                                 state = state,
-                                onBackHome = { vm.navigate(AkScreen.HOME) },
-                                onSaveGeminiConfig = vm::saveGeminiConfig,
-                                onClearGeminiKey = vm::clearGeminiKey,
-                                onClearHistory = vm::clearConversationHistory,
-                                onToggleAutoTalk = vm::toggleAutoTalk,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onReplayIntro = vm::replayIntro,
+                                onToggleShowTranscript = vm::toggleShowLiveTranscript,
+                                onToggleHaptics = vm::toggleHapticFeedback,
+                                onToggleBiometricLock = vm::toggleBiometricVaultLock,
                                 onToggleLowPower = vm::toggleLowPowerMode,
-                                onReplayIntro = vm::replayIntro
+                                onExportJson = onExportBackup,
+                                onImportJson = onImportBackup,
+                                onClearHistory = vm::clearConversationHistory
+                            )
+                            AkRoute.DEVELOPER_DOSSIER -> ArchitectDossierScreen(
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onShowToast = vm::showToast
                             )
                         }
                     }

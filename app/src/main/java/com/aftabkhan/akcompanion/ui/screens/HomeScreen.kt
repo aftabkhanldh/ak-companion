@@ -127,6 +127,11 @@ fun HomeScreen(
 
     val latestReply = state.chatMessages.lastOrNull { !it.fromUser }?.text
     val isMicActive = state.voiceState == VoiceState.LISTENING
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+
+    LaunchedEffect(state.openChatRequestId) {
+        if (state.openChatRequestId > 0) showChatSheet = true
+    }
 
     Column(
         modifier = Modifier
@@ -187,7 +192,7 @@ fun HomeScreen(
                         else palette.border,
                         shape = AkShapes.Control
                     )
-                    .clickable(enabled = statusBadge == RuakStatusBadge.KEY_REQUIRED) { onOpenApiSetup() }
+                    .clickable { onOpenApiSetup() }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -235,9 +240,9 @@ fun HomeScreen(
                 .height(64.dp)
         )
 
-        // 4. DYNAMIC REPLY / TRANSCRIPT SLOT (hidden until a real reply exists!)
+        // 4. DYNAMIC REPLY / TRANSCRIPT SLOT (hidden until a real reply exists or toggled off!)
         AnimatedVisibility(
-            visible = !latestReply.isNullOrBlank(),
+            visible = state.settings.showLiveTranscript && !latestReply.isNullOrBlank(),
             enter = fadeIn(tween(240)) + expandVertically(),
             exit = fadeOut(tween(180)) + shrinkVertically()
         ) {
