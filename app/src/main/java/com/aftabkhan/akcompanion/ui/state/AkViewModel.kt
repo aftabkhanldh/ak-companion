@@ -11,6 +11,7 @@ import com.aftabkhan.akcompanion.core.ai.ParsedCommand
 import com.aftabkhan.akcompanion.core.data.local.MemoryEntity
 import com.aftabkhan.akcompanion.core.data.local.TaskNoteEntity
 import com.aftabkhan.akcompanion.core.data.prefs.AkSettingsState
+import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.core.model.AvatarType
 import com.aftabkhan.akcompanion.core.model.ChatMessage
@@ -38,19 +39,13 @@ import java.util.UUID
 
 data class AkUiState(
     val screen: AkScreen = AkScreen.BOOT,
+    val activeRoute: AkRoute = AkRoute.HOME_HUD,
     val settings: AkSettingsState = AkSettingsState(),
     val voiceState: VoiceState = VoiceState.IDLE,
     val audioLevel: Float = 0f,
     val hasGeminiKey: Boolean = false,
-    val chatMessages: List<ChatMessage> = listOf(
-        ChatMessage(
-            id = "msg_initial",
-            fromUser = false,
-            text = "Main online hoon. Bol Aftab — kya scene hai?",
-            mode = CompanionMode.COMPANION,
-            timestamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        )
-    ),
+    // Strictly empty until user actually speaks or sends a message
+    val chatMessages: List<ChatMessage> = emptyList(),
     val memories: List<MemoryEntity> = emptyList(),
     val quickTasks: List<TaskNoteEntity> = emptyList(),
     val telemetry: DeviceTelemetry = DeviceTelemetry(),
@@ -81,12 +76,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch {
             app.preferences.settingsFlow.collect { s ->
                 _uiState.update { cur ->
-                    val nextVoice = if (cur.voiceState == VoiceState.IDLE && s.mode == CompanionMode.CALM) {
-                        VoiceState.CALM
-                    } else if (cur.voiceState == VoiceState.CALM && s.mode != CompanionMode.CALM) {
-                        VoiceState.IDLE
-                    } else cur.voiceState
-                    cur.copy(settings = s, voiceState = nextVoice)
+                    cur.copy(settings = s)
                 }
             }
         }
@@ -114,7 +104,6 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             val apps = app.taskExecutor.getPopularInstalledApps()
             _uiState.update { it.copy(installedApps = apps) }
         }
-        // Keep battery and network telemetry fresh while active
         viewModelScope.launch {
             while (true) {
                 delay(20_000L)
@@ -124,8 +113,33 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     }
 
     fun navigate(screen: AkScreen) {
-        _uiState.update { it.copy(screen = screen) }
+        val route = when (screen) {
+            AkScreen.HOME -> AkRoute.HOME_HUD
+            AkScreen.STUDIO -> AkRoute.MORPH_LAB
+            AkScreen.TASKS -> AkRoute.TASK_TOOLS
+            AkScreen.VAULT -> AkRoute.MEMORY_VAULT
+            AkScreen.DOSSIER -> AkRoute.DEVELOPER_DOSSIER
+            AkScreen.BOOT -> AkRoute.HOME_HUD
+        }
+        _uiState.update { it.copy(screen = screen, activeRoute = route) }
         if (screen == AkScreen.HOME || screen == AkScreen.TASKS) refreshTelemetry()
+    }
+
+    fun navigateRoute(route: AkRoute) {
+        val targetScreen = when (route) {
+            AkRoute.HOME_HUD -> AkScreen.HOME
+            AkRoute.MORPH_LAB, AkRoute.ENVIRONMENTS, AkRoute.VOICE_LAB -> AkScreen.STUDIO
+            AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS -> AkScreen.TASKS
+            AkRoute.MEMORY_VAULT -> AkScreen.VAULT
+            AkRoute.DEVELOPER_DOSSIER -> AkScreen.DOSSIER
+            else -> _uiState.value.screen
+        }
+        _uiState.update { it.copy(screen = targetScreen, activeRoute = route) }
+        refreshTelemetry()
+    }
+
+    fun replayIntro() {
+        _uiState.update { it.copy(screen = AkScreen.BOOT, activeRoute = AkRoute.HOME_HUD) }
     }
 
     fun refreshTelemetry() {
@@ -134,9 +148,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     fun selectMode(mode: CompanionMode) {
         viewModelScope.launch { app.preferences.setMode(mode) }
-        appendChat(fromUser = false, text = mode.greeting, mode = mode)
-        if (_uiState.value.settings.autoTalk) speakResponse(mode.greeting)
-        showToast("${mode.label} mode active")
+        showToast("${mode.label.lowercase().replaceFirstChar { it.uppercase() }} mode active")
     }
 
     fun selectAvatar(avatar: AvatarType) {
@@ -156,7 +168,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun toggleLowPowerMode() {
         val next = !_uiState.value.settings.lowPowerMode
         viewModelScope.launch { app.preferences.setLowPowerMode(next) }
-        showToast(if (next) "Low Power Mode enabled" else "Low Power Mode disabled")
+        showToast(if (next) "Low motion enabled" else "Full motion enabled")
     }
 
     fun updateVoiceConfig(config: VoiceConfig) {
@@ -166,20 +178,26 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun toggleAutoTalk() {
         val next = !_uiState.value.settings.autoTalk
         viewModelScope.launch { app.preferences.setAutoTalk(next) }
-        showToast(if (next) "Auto-Talk enabled" else "Auto-Talk disabled")
+        showToast(if (next) "Hands-Free enabled" else "Hands-Free disabled")
     }
 
     fun saveGeminiConfig(apiKey: String, model: String) {
         if (apiKey.isNotBlank()) app.secureKeyStore.setGeminiApiKey(apiKey)
         viewModelScope.launch { app.preferences.setGeminiModel(model) }
-        _uiState.update { it.copy(hasGeminiKey = app.secureKeyStore.hasGeminiKey()) }
-        showToast(if (app.secureKeyStore.hasGeminiKey()) "API key saved" else "Built-in replies active")
+        val saved = app.secureKeyStore.hasGeminiKey()
+        _uiState.update { it.copy(hasGeminiKey = saved) }
+        showToast(if (saved) "API key saved" else "Key required for cloud AI")
     }
 
     fun clearGeminiKey() {
         app.secureKeyStore.setGeminiApiKey("")
         _uiState.update { it.copy(hasGeminiKey = false) }
-        showToast("API key cleared")
+        showToast("API key removed")
+    }
+
+    fun clearConversationHistory() {
+        _uiState.update { it.copy(chatMessages = emptyList()) }
+        showToast("History cleared")
     }
 
     fun testVoice() {
@@ -244,7 +262,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
                 if (_uiState.value.settings.autoTalk) speakResponse(reply)
                 else resetIdleState()
             }.onFailure {
-                val fallback = "Connection error aaya hai. Abhi offline mode se jawab de raha hoon."
+                val fallback = "Connection error aaya hai. Abhi local reply de raha hoon."
                 appendChat(fromUser = false, text = fallback, mode = mode)
                 showToast("Could not reach AI service")
                 resetIdleState()
@@ -321,8 +339,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     }
 
     private fun resetIdleState() {
-        val next = if (_uiState.value.settings.mode == CompanionMode.CALM) VoiceState.CALM else VoiceState.IDLE
-        _uiState.update { it.copy(voiceState = next) }
+        _uiState.update { it.copy(voiceState = VoiceState.IDLE) }
     }
 
     private fun appendChat(fromUser: Boolean, text: String, mode: CompanionMode) {

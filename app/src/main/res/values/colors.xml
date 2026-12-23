@@ -1,4 +1,5 @@
 <resources>
-    <color name="ak_void">#FF000000</color>
-    <color name="ak_cyan">#FF5FE1FF</color>
+    <color name="ak_void">#FF030507</color>
+    <color name="ruak_obsidian">#FF05070A</color>
+    <color name="ruak_gold">#FFE2B46E</color>
 </resources>

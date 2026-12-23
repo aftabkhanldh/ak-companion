@@ -17,10 +17,10 @@ import kotlinx.coroutines.flow.map
 private val Context.akDataStore by preferencesDataStore(name = "ak_preferences")
 
 data class AkSettingsState(
-    val theme: EnvironmentTheme = EnvironmentTheme.VOID_CYAN,
-    val avatar: AvatarType = AvatarType.RESONATOR,
+    val theme: EnvironmentTheme = EnvironmentTheme.CHRONO_GOLD,
+    val avatar: AvatarType = AvatarType.ASTROLABE,
     val mode: CompanionMode = CompanionMode.COMPANION,
-    val bgIntensity: Float = 0.85f,
+    val bgIntensity: Float = 0.90f,
     val lowPowerMode: Boolean = false,
     val autoTalk: Boolean = false,
     val voiceConfig: VoiceConfig = VoiceConfig(),
@@ -48,7 +48,7 @@ class AkPreferences(private val context: Context) {
             theme = mapTheme(p[Keys.THEME]),
             avatar = mapAvatar(p[Keys.AVATAR]),
             mode = mapMode(p[Keys.MODE]),
-            bgIntensity = (p[Keys.BG_INTENSITY] ?: 0.85f).coerceIn(0f, 1f),
+            bgIntensity = (p[Keys.BG_INTENSITY] ?: 0.90f).coerceIn(0f, 1f),
             lowPowerMode = p[Keys.LOW_POWER_MODE] ?: false,
             autoTalk = p[Keys.AUTO_TALK] ?: false,
             voiceConfig = VoiceConfig(
@@ -63,16 +63,16 @@ class AkPreferences(private val context: Context) {
     }
 
     private fun mapTheme(raw: String?): EnvironmentTheme = when (raw) {
+        "ECLIPSE_GOLD", "OBSIDIAN_GOLD" -> EnvironmentTheme.CHRONO_GOLD
         "DARK_HOLLYWOOD" -> EnvironmentTheme.OBSIDIAN_NOIR
         "MATRIX_HOLOGRAM" -> EnvironmentTheme.CIPHER_GRID
-        "OBSIDIAN_GOLD" -> EnvironmentTheme.ECLIPSE_GOLD
         "CYBER_CYAN" -> EnvironmentTheme.VOID_CYAN
         "TWILIGHT_VIOLET" -> EnvironmentTheme.TWILIGHT_SLATE
         "CRIMSON_NOIR" -> EnvironmentTheme.CRIMSON_STEALTH
         "ASTRAL_STEEL" -> EnvironmentTheme.TITANIUM
         "SOLAR_AMBER" -> EnvironmentTheme.AMBER_DUSK
-        null -> EnvironmentTheme.VOID_CYAN
-        else -> runCatching { EnvironmentTheme.valueOf(raw) }.getOrDefault(EnvironmentTheme.VOID_CYAN)
+        null -> EnvironmentTheme.CHRONO_GOLD
+        else -> runCatching { EnvironmentTheme.valueOf(raw) }.getOrDefault(EnvironmentTheme.CHRONO_GOLD)
     }
 
     private fun mapAvatar(raw: String?): AvatarType = when (raw) {
@@ -83,8 +83,8 @@ class AkPreferences(private val context: Context) {
         "STEALTH_POD" -> AvatarType.POD
         "QUANTUM_SINGULARITY" -> AvatarType.SINGULARITY
         "CHRONOS_HELIX" -> AvatarType.HELIX
-        null -> AvatarType.RESONATOR
-        else -> runCatching { AvatarType.valueOf(raw) }.getOrDefault(AvatarType.RESONATOR)
+        null -> AvatarType.ASTROLABE
+        else -> runCatching { AvatarType.valueOf(raw) }.getOrDefault(AvatarType.ASTROLABE)
     }
 
     private fun mapMode(raw: String?): CompanionMode = when (raw) {

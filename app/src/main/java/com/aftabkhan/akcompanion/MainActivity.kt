@@ -18,31 +18,39 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.ui.components.AnimatedBackgroundCanvas
 import com.aftabkhan.akcompanion.ui.components.BottomDock
+import com.aftabkhan.akcompanion.ui.components.RuakDrawerSheet
 import com.aftabkhan.akcompanion.ui.screens.ArchitectDossierScreen
 import com.aftabkhan.akcompanion.ui.screens.BootScreen
 import com.aftabkhan.akcompanion.ui.screens.CommandCoreScreen
 import com.aftabkhan.akcompanion.ui.screens.HomeScreen
 import com.aftabkhan.akcompanion.ui.screens.MemoryVaultScreen
+import com.aftabkhan.akcompanion.ui.screens.ModuleRouteScreen
 import com.aftabkhan.akcompanion.ui.screens.StudioScreen
 import com.aftabkhan.akcompanion.ui.state.AkViewModel
 import com.aftabkhan.akcompanion.ui.theme.AkShapes
 import com.aftabkhan.akcompanion.ui.theme.AkTheme
 import com.aftabkhan.akcompanion.ui.theme.akPalette
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -67,7 +75,7 @@ class MainActivity : ComponentActivity() {
             val uiState by vm.uiState.collectAsState()
 
             AkTheme(theme = uiState.settings.theme) {
-                AkRootShell(
+                RuakRootShell(
                     vm = vm,
                     onRequestVoiceInput = {
                         val hasPerm = ContextCompat.checkSelfPermission(
@@ -88,13 +96,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AkRootShell(
+private fun RuakRootShell(
     vm: AkViewModel,
     onRequestVoiceInput: () -> Unit
 ) {
     val state by vm.uiState.collectAsState()
     val palette = akPalette()
     val snackbarHost = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage
@@ -104,22 +114,39 @@ private fun AkRootShell(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.voidBg)
-    ) {
-        // Persistent clean atmospheric background (pauses in background)
-        AnimatedBackgroundCanvas(
-            theme = state.settings.theme,
-            intensity = state.settings.bgIntensity,
-            lowPowerMode = state.settings.lowPowerMode,
-            modifier = Modifier.fillMaxSize()
-        )
+    if (state.screen == AkScreen.BOOT) {
+        BootScreen(onEnter = { vm.navigate(AkScreen.HOME) })
+        return
+    }
 
-        if (state.screen == AkScreen.BOOT) {
-            BootScreen(onComplete = { vm.navigate(AkScreen.HOME) })
-        } else {
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            RuakDrawerSheet(
+                currentRoute = state.activeRoute,
+                onSelectRoute = { route ->
+                    vm.navigateRoute(route)
+                    scope.launch { drawerState.close() }
+                },
+                onReplayIntro = {
+                    scope.launch { drawerState.close() }
+                    vm.replayIntro()
+                }
+            )
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.voidBg)
+        ) {
+            AnimatedBackgroundCanvas(
+                theme = state.settings.theme,
+                intensity = state.settings.bgIntensity,
+                lowPowerMode = state.settings.lowPowerMode,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
@@ -129,7 +156,9 @@ private fun AkRootShell(
                 bottomBar = {
                     BottomDock(
                         current = state.screen,
-                        onSelect = vm::navigate
+                        isMenuOpen = drawerState.isOpen,
+                        onSelectScreen = vm::navigate,
+                        onOpenMenu = { scope.launch { drawerState.open() } }
                     )
                 },
                 snackbarHost = {
@@ -137,7 +166,7 @@ private fun AkRootShell(
                         Snackbar(
                             snackbarData = data,
                             shape = AkShapes.Control,
-                            containerColor = palette.elevatedSurface,
+                            containerColor = palette.chipFill,
                             contentColor = palette.textPrimary
                         )
                     }
@@ -150,19 +179,22 @@ private fun AkRootShell(
                         .imePadding()
                 ) {
                     Crossfade(
-                        targetState = state.screen,
+                        targetState = state.activeRoute,
                         animationSpec = tween(220),
-                        label = "ak_screen_crossfade"
-                    ) { target ->
-                        when (target) {
-                            AkScreen.HOME -> HomeScreen(
+                        label = "ruak_route_crossfade"
+                    ) { route ->
+                        when (route) {
+                            AkRoute.HOME_HUD -> HomeScreen(
                                 state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onOpenApiSetup = { vm.navigateRoute(AkRoute.AI_ENGINE_SETUP) },
                                 onModeSelect = vm::selectMode,
                                 onToggleAutoTalk = vm::toggleAutoTalk,
+                                onNavigate = vm::navigate,
                                 onMicClick = onRequestVoiceInput,
                                 onSendMessage = vm::sendUserMessage
                             )
-                            AkScreen.STUDIO -> StudioScreen(
+                            AkRoute.MORPH_LAB, AkRoute.ENVIRONMENTS, AkRoute.VOICE_LAB -> StudioScreen(
                                 state = state,
                                 onSelectAvatar = vm::selectAvatar,
                                 onSelectTheme = vm::selectTheme,
@@ -173,7 +205,7 @@ private fun AkRootShell(
                                 onSaveGeminiConfig = vm::saveGeminiConfig,
                                 onClearGeminiKey = vm::clearGeminiKey
                             )
-                            AkScreen.TASKS -> CommandCoreScreen(
+                            AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS -> CommandCoreScreen(
                                 state = state,
                                 onPresetTimer = vm::setTimerDuration,
                                 onToggleTimer = vm::toggleTimer,
@@ -191,15 +223,30 @@ private fun AkRootShell(
                                 onWhatsAppDraft = vm::openWhatsAppDraft,
                                 onSmsDraft = vm::openSmsDraft
                             )
-                            AkScreen.VAULT -> MemoryVaultScreen(
+                            AkRoute.MEMORY_VAULT -> MemoryVaultScreen(
                                 state = state,
                                 onAddMemory = vm::addMemory,
                                 onUpdateMemory = vm::updateMemory,
                                 onDeleteMemory = vm::deleteMemory,
                                 onTogglePin = vm::togglePinMemory
                             )
-                            AkScreen.DOSSIER -> ArchitectDossierScreen()
-                            AkScreen.BOOT -> Unit
+                            AkRoute.DEVELOPER_DOSSIER -> ArchitectDossierScreen()
+                            AkRoute.AI_ENGINE_SETUP,
+                            AkRoute.CONVERSATION_HISTORY,
+                            AkRoute.PERMISSIONS,
+                            AkRoute.BACKGROUND_OVERLAY,
+                            AkRoute.PREFERENCES,
+                            AkRoute.ROUTINES -> ModuleRouteScreen(
+                                route = route,
+                                state = state,
+                                onBackHome = { vm.navigate(AkScreen.HOME) },
+                                onSaveGeminiConfig = vm::saveGeminiConfig,
+                                onClearGeminiKey = vm::clearGeminiKey,
+                                onClearHistory = vm::clearConversationHistory,
+                                onToggleAutoTalk = vm::toggleAutoTalk,
+                                onToggleLowPower = vm::toggleLowPowerMode,
+                                onReplayIntro = vm::replayIntro
+                            )
                         }
                     }
                 }

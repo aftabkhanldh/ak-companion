@@ -9,14 +9,46 @@ enum class AkScreen(val label: String) {
     DOSSIER("Dossier")
 }
 
-enum class CompanionMode(val label: String, val greeting: String) {
-    COMPANION("Companion", "Bol. Kya scene hai aaj?"),
-    CALM("Calm", "Shanti se baith. Bolna hai to bol, warna silent reh."),
-    NIGHT("Night", "Raat gehri hai. Dimag mein jo chal raha hai, seedha rakh."),
-    COMMAND("Command", "Ready. Seedha kaam bata.")
+/**
+ * Full categorized navigation routes across Companion, Utilities, Memory & Intelligence, and System.
+ */
+enum class AkRoute(
+    val label: String,
+    val category: String,
+    val bottomTab: AkScreen?
+) {
+    // Companion
+    HOME_HUD("Home HUD", "COMPANION", AkScreen.HOME),
+    MORPH_LAB("Morph Lab", "COMPANION", AkScreen.STUDIO),
+    ENVIRONMENTS("Environments & Themes", "COMPANION", AkScreen.STUDIO),
+    VOICE_LAB("Voice & Audio Lab", "COMPANION", AkScreen.STUDIO),
+
+    // Utilities
+    TASK_TOOLS("Task Tools", "UTILITIES", AkScreen.TASKS),
+    NOTES_CHECKLISTS("Notes & Checklists", "UTILITIES", AkScreen.TASKS),
+    ROUTINES("Routines & Reminders", "UTILITIES", AkScreen.TASKS),
+
+    // Memory & Intelligence
+    MEMORY_VAULT("Memory Vault", "MEMORY & INTELLIGENCE", AkScreen.VAULT),
+    CONVERSATION_HISTORY("Conversation History", "MEMORY & INTELLIGENCE", null),
+    AI_ENGINE_SETUP("AI Engine & API Setup", "MEMORY & INTELLIGENCE", null),
+
+    // System
+    PERMISSIONS("Permissions & Device Access", "SYSTEM", null),
+    BACKGROUND_OVERLAY("Background & Overlay", "SYSTEM", null),
+    PREFERENCES("Preferences", "SYSTEM", null),
+    DEVELOPER_DOSSIER("Developer Dossier", "SYSTEM", null)
+}
+
+enum class CompanionMode(val label: String, val ambientNote: String) {
+    COMPANION("COMPANION", "Balanced"),
+    CALM("CALM", "Quiet"),
+    NIGHT("NIGHT", "Nocturnal"),
+    COMMAND("COMMAND", "Direct")
 }
 
 enum class AvatarType(val displayName: String) {
+    ASTROLABE("Kinetic Astrolabe"),
     RESONATOR("Resonator"),
     BAT("Bat"),
     HOLOGRAM("Hologram"),
@@ -32,6 +64,11 @@ enum class EnvironmentTheme(
     val desc: String,
     val bgStyle: BgStyle
 ) {
+    CHRONO_GOLD(
+        "Chrono Gold",
+        "Obsidian canvas, tungsten gold and titanium",
+        BgStyle.CHRONO
+    ),
     OBSIDIAN_NOIR(
         "Obsidian Noir",
         "Matte obsidian depth with silver-bronze light",
@@ -46,11 +83,6 @@ enum class EnvironmentTheme(
         "Void Cyan",
         "Pure OLED black, ice cyan and deep violet",
         BgStyle.VOID
-    ),
-    ECLIPSE_GOLD(
-        "Eclipse Gold",
-        "Deep charcoal with antique gold rim light",
-        BgStyle.AMBIENT
     ),
     TWILIGHT_SLATE(
         "Twilight Slate",
@@ -75,6 +107,7 @@ enum class EnvironmentTheme(
 }
 
 enum class BgStyle {
+    CHRONO,
     VOID,
     NOIR,
     CIPHER,
@@ -83,11 +116,19 @@ enum class BgStyle {
 }
 
 enum class VoiceState(val displayLabel: String) {
-    IDLE("Ready"),
-    LISTENING("Listening"),
-    THINKING("Thinking"),
-    SPEAKING("Speaking"),
-    CALM("Calm")
+    IDLE("STANDBY"),
+    LISTENING("LISTENING"),
+    THINKING("THINKING"),
+    SPEAKING("SPEAKING"),
+    CALM("STANDBY")
+}
+
+enum class RuakStatusBadge(val label: String) {
+    KEY_REQUIRED("KEY REQUIRED"),
+    STANDBY("STANDBY"),
+    LISTENING("LISTENING"),
+    THINKING("THINKING"),
+    SPEAKING("SPEAKING")
 }
 
 enum class VoiceTone(val label: String, val pitchShift: Float) {

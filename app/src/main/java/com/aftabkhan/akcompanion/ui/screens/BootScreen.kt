@@ -1,20 +1,20 @@
 package com.aftabkhan.akcompanion.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,119 +24,309 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aftabkhan.akcompanion.ui.components.AkLogo
+import com.aftabkhan.akcompanion.R
+import com.aftabkhan.akcompanion.ui.theme.AkShapes
 import com.aftabkhan.akcompanion.ui.theme.OxaniumFont
 import com.aftabkhan.akcompanion.ui.theme.akPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
+/**
+ * 3.5-second cinema-grade horology title sequence.
+ * Strictly zero loading bar, zero percentage, zero initialization jargon.
+ */
 @Composable
-fun BootScreen(onComplete: () -> Unit) {
+fun BootScreen(onEnter: () -> Unit) {
     val palette = akPalette()
-    var status by remember { mutableStateOf("Starting") }
-    var progress by remember { mutableFloatStateOf(0.10f) }
+    val scope = rememberCoroutineScope()
 
-    val inf = rememberInfiniteTransition(label = "boot_sweep")
-    val sweepAngle by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "boot_angle"
-    )
+    val timelineMs = remember { Animatable(0f) }
+    val exitProgress = remember { Animatable(0f) }
+    var isExiting by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        delay(260); status = "Loading interface"; progress = 0.36f
-        delay(280); status = "Preparing memory"; progress = 0.72f
-        delay(280); status = "Ready"; progress = 1.0f
-        delay(240); onComplete()
+        timelineMs.animateTo(
+            targetValue = 3500f,
+            animationSpec = tween(durationMillis = 3500, easing = LinearEasing)
+        )
+    }
+
+    val t = timelineMs.value
+    fun phase(start: Float, end: Float): Float =
+        ((t - start) / (end - start)).coerceIn(0f, 1f)
+
+    // 0.0s–0.8s volumetric silver-gold bloom
+    val bloomP = FastOutSlowInEasing.transform(phase(0f, 800f))
+    // 0.5s–1.8s precision horology calibration rings draw in & counter-rotate into lock
+    val ringsP = FastOutSlowInEasing.transform(phase(500f, 1800f))
+    // 0.8s–2.2s exact AR logo emerges + diagonal specular sweep
+    val logoP = FastOutSlowInEasing.transform(phase(800f, 2200f))
+    val sweepP = phase(1150f, 2350f)
+    // 1.8s–2.8s RUAK wordmark + AI COMPANION subtitle
+    val titleP = FastOutSlowInEasing.transform(phase(1800f, 2800f))
+    // 2.5s–3.5s ENTER RUAK -> button
+    val btnP = FastOutSlowInEasing.transform(phase(2500f, 3500f))
+
+    val exitScale = 1f + exitProgress.value * 0.22f
+    val exitAlpha = 1f - exitProgress.value
+
+    fun triggerExit() {
+        if (isExiting) return
+        isExiting = true
+        scope.launch {
+            exitProgress.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+            delay(20)
+            onEnter()
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.voidBg)
-            .navigationBarsPadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onComplete
-            ),
+            .background(Color(0xFF030507))
+            .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Atmospheric volumetric silver-gold bloom behind center
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(exitAlpha)
+        ) {
+            val cx = size.width / 2f
+            val cy = size.height * 0.44f
+            val radius = maxOf(size.width, size.height) * (0.28f + 0.34f * bloomP)
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.accent.copy(alpha = 0.14f * bloomP),
+                        Color(0xFF6B7B94).copy(alpha = 0.08f * bloomP),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = radius
+                ),
+                radius = radius,
+                center = Offset(cx, cy)
+            )
+        }
+
+        // Centerpiece assembly (rings + exact AR logo + wordmark)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(bottom = 48.dp)
+                .scale(exitScale)
+                .alpha(exitAlpha)
+        ) {
             Box(
-                modifier = Modifier.size(196.dp),
+                modifier = Modifier.size(268.dp),
                 contentAlignment = Alignment.Center
             ) {
+                // Concentric precision horology calibration rings
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val r = size.minDimension * 0.48f
-                    drawCircle(palette.border, radius = r, style = Stroke(1.0f))
-                    rotate(sweepAngle) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val rOuter = size.minDimension * 0.48f
+                    val rMid = size.minDimension * 0.42f
+                    val rInner = size.minDimension * 0.36f
+
+                    if (ringsP > 0f) {
+                        val sweep = 360f * ringsP
+                        rotate(degrees = -55f + 55f * ringsP, pivot = Offset(cx, cy)) {
+                            drawArc(
+                                color = Color(0xFF7C8A9E).copy(alpha = 0.42f * ringsP),
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = Offset(cx - rOuter, cy - rOuter),
+                                size = Size(rOuter * 2f, rOuter * 2f),
+                                style = Stroke(1.0f)
+                            )
+                        }
+                        rotate(degrees = 75f - 75f * ringsP, pivot = Offset(cx, cy)) {
+                            drawArc(
+                                color = palette.accent.copy(alpha = 0.50f * ringsP),
+                                startAngle = 0f,
+                                sweepAngle = sweep * 0.72f,
+                                useCenter = false,
+                                topLeft = Offset(cx - rMid, cy - rMid),
+                                size = Size(rMid * 2f, rMid * 2f),
+                                style = Stroke(1.3f, cap = StrokeCap.Butt)
+                            )
+                        }
                         drawArc(
-                            color = palette.accent.copy(alpha = 0.75f),
-                            startAngle = -90f,
-                            sweepAngle = 76f,
+                            color = palette.border.copy(alpha = 0.65f * ringsP),
+                            startAngle = 90f,
+                            sweepAngle = sweep,
                             useCenter = false,
-                            topLeft = Offset(size.width / 2f - r, size.height / 2f - r),
-                            size = Size(r * 2f, r * 2f),
-                            style = Stroke(2f, cap = StrokeCap.Butt)
+                            topLeft = Offset(cx - rInner, cy - rInner),
+                            size = Size(rInner * 2f, rInner * 2f),
+                            style = Stroke(0.9f)
                         )
+
+                        // Precision degree ticks
+                        val tickCount = 60
+                        val visibleTicks = (tickCount * ringsP).toInt()
+                        for (i in 0 until visibleTicks) {
+                            val a = (i * 6.0 - 90.0) * PI / 180.0
+                            val major = i % 5 == 0
+                            val t0 = rOuter - (if (major) 9f else 4f)
+                            val t1 = rOuter + 1f
+                            drawLine(
+                                color = (if (major) palette.accent else Color(0xFF7C8A9E)).copy(
+                                    alpha = if (major) 0.65f * ringsP else 0.30f * ringsP
+                                ),
+                                start = Offset(cx + cos(a).toFloat() * t0, cy + sin(a).toFloat() * t0),
+                                end = Offset(cx + cos(a).toFloat() * t1, cy + sin(a).toFloat() * t1),
+                                strokeWidth = if (major) 1.3f else 0.8f
+                            )
+                        }
                     }
                 }
-                AkLogo(modifier = Modifier.size(104.dp))
-            }
 
-            Spacer(Modifier.height(26.dp))
-
-            Text(
-                text = status.uppercase(),
-                fontFamily = OxaniumFont,
-                fontSize = 12.sp,
-                letterSpacing = 2.0.sp,
-                color = palette.textSecondary
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .width(200.dp)
-                    .height(2.dp)
-                    .background(palette.surface)
-            ) {
+                // Exact provided AR logo asset with diagonal metallic specular sweep
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(2.dp)
-                        .background(palette.accent)
+                        .size(168.dp)
+                        .scale(0.88f + 0.12f * logoP)
+                        .alpha(logoP)
+                        .drawWithContent {
+                            drawContent()
+                            if (sweepP in 0.01f..0.99f) {
+                                val x = -size.width * 0.6f + sweepP * (size.width * 2.2f)
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.24f),
+                                            palette.accent.copy(alpha = 0.18f),
+                                            Color.Transparent
+                                        ),
+                                        start = Offset(x - 40f, 0f),
+                                        end = Offset(x + 80f, size.height)
+                                    ),
+                                    blendMode = BlendMode.Screen
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ruak_ar_logo),
+                        contentDescription = "RUAK emblem",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Chrome-platinum RUAK wordmark
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.alpha(titleP)
+            ) {
+                Text(
+                    text = "RUAK",
+                    fontFamily = OxaniumFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 36.sp,
+                    letterSpacing = 12.sp,
+                    color = palette.textPrimary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "AI COMPANION",
+                    fontFamily = OxaniumFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    letterSpacing = 5.sp,
+                    color = palette.textSecondary
                 )
             }
         }
 
-        Text(
-            text = "TAP TO CONTINUE",
-            fontFamily = OxaniumFont,
-            fontSize = 12.sp,
-            letterSpacing = 1.6.sp,
-            color = palette.textSecondary.copy(alpha = 0.65f),
+        // Sleek brushed-titanium chamfered ENTER RUAK button
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp)
-        )
+                .padding(bottom = 52.dp)
+                .alpha(btnP * exitAlpha)
+                .scale(0.95f + 0.05f * btnP)
+                .clip(AkShapes.Button)
+                .background(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFF1A2230),
+                            Color(0xFF283244),
+                            Color(0xFF18202C)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            palette.accent.copy(alpha = 0.55f),
+                            Color(0xFFF3F7FC).copy(alpha = 0.45f),
+                            palette.accent.copy(alpha = 0.65f)
+                        )
+                    ),
+                    shape = AkShapes.Button
+                )
+                .clickable(enabled = btnP > 0.15f) { triggerExit() }
+                .padding(horizontal = 36.dp, vertical = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "ENTER RUAK",
+                    fontFamily = OxaniumFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    letterSpacing = 2.6.sp,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "→",
+                    fontFamily = OxaniumFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = palette.accent
+                )
+            }
+        }
     }
 }

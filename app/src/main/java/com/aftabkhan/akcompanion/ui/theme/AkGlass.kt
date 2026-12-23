@@ -5,34 +5,37 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Chamfered precision panel with 0.75dp–1dp structural border (primary accent @ 20% alpha by default).
+ * Machined ceramic panel surface (#11161F), crisp 1dp chamfered edge (#2E3B50),
+ * and subtle inner top-edge highlight (#FFFFFF @ 6% alpha) for physical industrial depth.
  */
 @Composable
 fun Modifier.akGlassPanel(
     shape: Shape = AkShapes.Panel,
     borderColor: Color = akPalette().border,
-    borderWidth: Dp = 0.85.dp,
+    borderWidth: Dp = 1.dp,
     elevated: Boolean = false
 ): Modifier {
     val p = akPalette()
-    val topAlpha = if (elevated) 0.94f else 0.78f
-    val botAlpha = if (elevated) 0.98f else 0.86f
+    val fill = if (elevated) p.chipFill else p.surface
     return this
         .clip(shape)
-        .background(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    p.surface.copy(alpha = topAlpha),
-                    p.voidBg.copy(alpha = botAlpha)
-                )
+        .background(fill)
+        .drawWithContent {
+            drawContent()
+            drawLine(
+                color = p.topHighlight,
+                start = Offset(0f, 1.dp.toPx()),
+                end = Offset(size.width, 1.dp.toPx()),
+                strokeWidth = 1.dp.toPx()
             )
-        )
+        }
         .border(width = borderWidth, color = borderColor, shape = shape)
 }

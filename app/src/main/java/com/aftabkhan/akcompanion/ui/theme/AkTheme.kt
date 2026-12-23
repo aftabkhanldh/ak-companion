@@ -20,82 +20,83 @@ import com.aftabkhan.akcompanion.core.model.EnvironmentTheme
 
 @Immutable
 data class AkPalette(
-    val voidBg: Color = Color(0xFF000000),
-    val surface: Color = Color(0xFF0C1420),
-    val elevatedSurface: Color = Color(0xFF101B2B),
-    val accent: Color = Color(0xFF5FE1FF),
-    val accentSecondary: Color = Color(0xFF8B7CFF),
-    val warning: Color = Color(0xFFFFB547),
+    val voidBg: Color = Color(0xFF05070A),
+    val splashBg: Color = Color(0xFF030507),
+    val ambientBg: Color = Color(0xFF0B0F17),
+    val surface: Color = Color(0xFF11161F),
+    val chipFill: Color = Color(0xFF18202C),
+    val border: Color = Color(0xFF2E3B50),
+    val dockSurface: Color = Color(0xFF0A0D14),
+    val dockHairline: Color = Color(0xFF263143),
+    val accent: Color = Color(0xFFE2B46E),
+    val accentSecondary: Color = Color(0xFF63D2FF),
+    val warning: Color = Color(0xFFF5A623),
     val danger: Color = Color(0xFFE06C75),
-    val textPrimary: Color = Color(0xFFEAF6FF),
-    val textSecondary: Color = Color(0xBFEAF6FF), // 75% crisp legible alpha
-    val border: Color = Color(0x335FE1FF) // Primary accent at 20% alpha
+    val textPrimary: Color = Color(0xFFF3F7FC),
+    val textSecondary: Color = Color(0xFF9FB0C7),
+    val topHighlight: Color = Color(0x0FFFFFFF) // #FFFFFF @ 6% alpha
 )
 
 fun paletteFor(theme: EnvironmentTheme): AkPalette = when (theme) {
-    EnvironmentTheme.VOID_CYAN -> AkPalette(
-        voidBg = Color(0xFF000000),
-        surface = Color(0xFF0C1420),
-        elevatedSurface = Color(0xFF111D2D),
-        accent = Color(0xFF5FE1FF),
-        accentSecondary = Color(0xFF8B7CFF),
-        border = Color(0xFF5FE1FF).copy(alpha = 0.20f)
-    )
+    EnvironmentTheme.CHRONO_GOLD -> AkPalette()
     EnvironmentTheme.OBSIDIAN_NOIR -> AkPalette(
-        voidBg = Color(0xFF000000),
-        surface = Color(0xFF0E1117),
-        elevatedSurface = Color(0xFF151923),
-        accent = Color(0xFFC8A872),
-        accentSecondary = Color(0xFF8FAFC9),
-        border = Color(0xFFC8A872).copy(alpha = 0.20f)
+        accent = Color(0xFFCBB082),
+        accentSecondary = Color(0xFF8FB2D1),
+        border = Color(0xFF333C4A)
     )
     EnvironmentTheme.CIPHER_GRID -> AkPalette(
-        voidBg = Color(0xFF000404),
-        surface = Color(0xFF081617),
-        elevatedSurface = Color(0xFF0D2122),
+        voidBg = Color(0xFF030707),
+        ambientBg = Color(0xFF071314),
+        surface = Color(0xFF0D1B1C),
+        chipFill = Color(0xFF142628),
+        border = Color(0xFF234547),
         accent = Color(0xFF39E8CC),
-        accentSecondary = Color(0xFF2B8D9E),
-        border = Color(0xFF39E8CC).copy(alpha = 0.20f)
+        accentSecondary = Color(0xFF63D2FF),
+        dockSurface = Color(0xFF060E0F),
+        dockHairline = Color(0xFF1D383A)
     )
-    EnvironmentTheme.ECLIPSE_GOLD -> AkPalette(
-        voidBg = Color(0xFF020201),
-        surface = Color(0xFF12100C),
-        elevatedSurface = Color(0xFF1A1711),
-        accent = Color(0xFFDAB56B),
-        accentSecondary = Color(0xFF9C8454),
-        border = Color(0xFFDAB56B).copy(alpha = 0.20f)
+    EnvironmentTheme.VOID_CYAN -> AkPalette(
+        voidBg = Color(0xFF000000),
+        ambientBg = Color(0xFF070C14),
+        surface = Color(0xFF0C1420),
+        chipFill = Color(0xFF152030),
+        border = Color(0xFF25374F),
+        accent = Color(0xFF5FE1FF),
+        accentSecondary = Color(0xFF8B7CFF),
+        dockSurface = Color(0xFF060A11),
+        dockHairline = Color(0xFF1D2C42)
     )
     EnvironmentTheme.TWILIGHT_SLATE -> AkPalette(
-        voidBg = Color(0xFF020105),
-        surface = Color(0xFF100E1B),
-        elevatedSurface = Color(0xFF171428),
-        accent = Color(0xFF9F92FF),
-        accentSecondary = Color(0xFF5D78C9),
-        border = Color(0xFF9F92FF).copy(alpha = 0.20f)
+        ambientBg = Color(0xFF0D0B18),
+        surface = Color(0xFF141122),
+        chipFill = Color(0xFF1E1A30),
+        border = Color(0xFF352F52),
+        accent = Color(0xFFA79BFF),
+        accentSecondary = Color(0xFF63D2FF)
     )
     EnvironmentTheme.CRIMSON_STEALTH -> AkPalette(
-        voidBg = Color(0xFF030102),
-        surface = Color(0xFF150C0F),
-        elevatedSurface = Color(0xFF1E1115),
+        ambientBg = Color(0xFF12090C),
+        surface = Color(0xFF191014),
+        chipFill = Color(0xFF24171D),
+        border = Color(0xFF452C34),
         accent = Color(0xFFD9646A),
-        accentSecondary = Color(0xFF927278),
-        border = Color(0xFFD9646A).copy(alpha = 0.20f)
+        accentSecondary = Color(0xFFE2B46E)
     )
     EnvironmentTheme.TITANIUM -> AkPalette(
-        voidBg = Color(0xFF000102),
-        surface = Color(0xFF10141B),
-        elevatedSurface = Color(0xFF171D26),
-        accent = Color(0xFFC2D2E2),
-        accentSecondary = Color(0xFF70829A),
-        border = Color(0xFFC2D2E2).copy(alpha = 0.20f)
+        ambientBg = Color(0xFF0E1219),
+        surface = Color(0xFF141922),
+        chipFill = Color(0xFF1D2532),
+        border = Color(0xFF344154),
+        accent = Color(0xFFC8D6E8),
+        accentSecondary = Color(0xFF63D2FF)
     )
     EnvironmentTheme.AMBER_DUSK -> AkPalette(
-        voidBg = Color(0xFF030200),
-        surface = Color(0xFF15100A),
-        elevatedSurface = Color(0xFF1F170E),
+        ambientBg = Color(0xFF120D08),
+        surface = Color(0xFF1A140D),
+        chipFill = Color(0xFF261D14),
+        border = Color(0xFF473726),
         accent = Color(0xFFFFB547),
-        accentSecondary = Color(0xFFB87F48),
-        border = Color(0xFFFFB547).copy(alpha = 0.20f)
+        accentSecondary = Color(0xFFE2B46E)
     )
 }
 
@@ -142,7 +143,7 @@ val Exo2Font = FontFamily(
     )
 )
 
-private val LocalAkPalette = staticCompositionLocalOf { paletteFor(EnvironmentTheme.VOID_CYAN) }
+private val LocalAkPalette = staticCompositionLocalOf { paletteFor(EnvironmentTheme.CHRONO_GOLD) }
 
 @Composable
 fun akPalette(): AkPalette = LocalAkPalette.current
@@ -152,19 +153,19 @@ private val AkTypography = Typography(
         fontFamily = OxaniumFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.8.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = OxaniumFont,
         fontWeight = FontWeight.Medium,
         fontSize = 20.sp,
-        letterSpacing = 0.3.sp
+        letterSpacing = 0.6.sp
     ),
     titleMedium = TextStyle(
         fontFamily = OxaniumFont,
         fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        letterSpacing = 0.2.sp
+        fontSize = 15.sp,
+        letterSpacing = 0.6.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = Exo2Font,
@@ -210,7 +211,7 @@ fun AkTheme(
         tertiary = palette.warning,
         background = palette.voidBg,
         surface = palette.surface,
-        surfaceVariant = palette.elevatedSurface,
+        surfaceVariant = palette.chipFill,
         onPrimary = palette.voidBg,
         onBackground = palette.textPrimary,
         onSurface = palette.textPrimary,

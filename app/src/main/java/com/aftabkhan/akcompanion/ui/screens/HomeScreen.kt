@@ -1,5 +1,14 @@
 package com.aftabkhan.akcompanion.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,14 +32,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.BatteryStd
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
+import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -46,30 +56,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aftabkhan.akcompanion.R
+import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.core.model.CompanionMode
+import com.aftabkhan.akcompanion.core.model.RuakStatusBadge
 import com.aftabkhan.akcompanion.core.model.VoiceState
 import com.aftabkhan.akcompanion.ui.components.AiCoreStage
-import com.aftabkhan.akcompanion.ui.components.AkLogo
-import com.aftabkhan.akcompanion.ui.components.LiveWaveformStrip
+import com.aftabkhan.akcompanion.ui.components.FluidWaveformConsoleCanvas
 import com.aftabkhan.akcompanion.ui.state.AkUiState
 import com.aftabkhan.akcompanion.ui.theme.AkShapes
 import com.aftabkhan.akcompanion.ui.theme.Exo2Font
 import com.aftabkhan.akcompanion.ui.theme.OxaniumFont
+import com.aftabkhan.akcompanion.ui.theme.akGlassPanel
 import com.aftabkhan.akcompanion.ui.theme.akPalette
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: AkUiState,
+    onOpenDrawer: () -> Unit,
+    onOpenApiSetup: () -> Unit,
     onModeSelect: (CompanionMode) -> Unit,
     onToggleAutoTalk: () -> Unit,
+    onNavigate: (AkScreen) -> Unit,
     onMicClick: () -> Unit,
     onSendMessage: (String) -> Unit
 ) {
@@ -77,156 +103,92 @@ fun HomeScreen(
     var showChatSheet by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
+    // Real runtime status binding — never fake READY/ONLINE without key
+    val statusBadge = when (state.voiceState) {
+        VoiceState.LISTENING -> RuakStatusBadge.LISTENING
+        VoiceState.THINKING -> RuakStatusBadge.THINKING
+        VoiceState.SPEAKING -> RuakStatusBadge.SPEAKING
+        VoiceState.IDLE, VoiceState.CALM -> if (state.hasGeminiKey) RuakStatusBadge.STANDBY else RuakStatusBadge.KEY_REQUIRED
+    }
+    val statusColor = when (statusBadge) {
+        RuakStatusBadge.KEY_REQUIRED -> palette.warning
+        RuakStatusBadge.LISTENING -> palette.accentSecondary
+        RuakStatusBadge.THINKING -> palette.accentSecondary
+        RuakStatusBadge.SPEAKING -> palette.accent
+        RuakStatusBadge.STANDBY -> palette.accent
+    }
+
     val modeTint = when (state.settings.mode) {
-        CompanionMode.CALM -> palette.warning.copy(alpha = 0.055f)
-        CompanionMode.NIGHT -> Color(0x45000000)
-        CompanionMode.COMMAND -> palette.accent.copy(alpha = 0.03f)
+        CompanionMode.CALM -> palette.warning.copy(alpha = 0.03f)
+        CompanionMode.NIGHT -> Color(0x3D000000)
+        CompanionMode.COMMAND -> palette.accentSecondary.copy(alpha = 0.025f)
         CompanionMode.COMPANION -> Color.Transparent
     }
 
+    val latestReply = state.chatMessages.lastOrNull { !it.fromUser }?.text
     val isMicActive = state.voiceState == VoiceState.LISTENING
-    val latestReply = state.chatMessages.lastOrNull()?.text.orEmpty()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(modeTint)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. Minimal Top Bar (Non-bat AK Logo + real battery & connection indicator)
+        // 1. TOP HEADER BAR
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .height(58.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AkLogo(modifier = Modifier.size(34.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenDrawer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Menu,
+                        contentDescription = "Open navigation menu",
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Image(
+                    painter = painterResource(id = R.drawable.ruak_ar_logo),
+                    contentDescription = "RUAK logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(9.dp))
                 Text(
-                    text = "AK",
+                    text = "RUAK",
                     fontFamily = OxaniumFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 18.sp,
-                    letterSpacing = 3.0.sp,
+                    letterSpacing = 3.2.sp,
                     color = palette.textPrimary
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.BatteryStd,
-                        contentDescription = "Battery",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "${state.telemetry.batteryPercent}%",
-                        fontFamily = OxaniumFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        color = palette.textSecondary
-                    )
-                }
-
-                Icon(
-                    imageVector = if (state.telemetry.isOnline) Icons.Outlined.Wifi else Icons.Outlined.WifiOff,
-                    contentDescription = if (state.telemetry.isOnline) "Connected" else "Offline",
-                    tint = if (state.telemetry.isOnline) palette.accent else palette.warning,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-        }
-
-        // Precision top divider hairline
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.75.dp)
-                .background(palette.border)
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        // 2. Sharp Chamfered Mode Switcher (Companion | Calm | Night | Command)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(AkShapes.Bar)
-                .background(palette.surface.copy(alpha = 0.85f))
-                .border(0.85.dp, palette.border, AkShapes.Bar)
-                .padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CompanionMode.entries.forEach { mode ->
-                val selected = state.settings.mode == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .clip(AkShapes.Control)
-                        .then(
-                            if (selected) {
-                                Modifier
-                                    .background(palette.accent.copy(alpha = 0.16f))
-                                    .border(0.85.dp, palette.accent.copy(alpha = 0.55f), AkShapes.Control)
-                            } else Modifier
-                        )
-                        .clickable { onModeSelect(mode) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = mode.label,
-                        fontFamily = OxaniumFont,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 12.sp,
-                        letterSpacing = 0.2.sp,
-                        color = if (selected) palette.textPrimary else palette.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 3. Center Hero Stage with max 2 minimal real-data corner lines
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            // Top-left active avatar label
-            Text(
-                text = state.settings.avatar.displayName.uppercase(),
-                fontFamily = OxaniumFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                letterSpacing = 1.4.sp,
-                color = palette.textSecondary,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 4.dp)
-            )
-
-            // Top-right live state readout
+            // High-contrast real runtime status capsule
             Row(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 4.dp),
+                    .clip(AkShapes.Control)
+                    .background(
+                        if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning.copy(alpha = 0.12f)
+                        else palette.surface
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning.copy(alpha = 0.55f)
+                        else palette.border,
+                        shape = AkShapes.Control
+                    )
+                    .clickable(enabled = statusBadge == RuakStatusBadge.KEY_REQUIRED) { onOpenApiSetup() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -234,191 +196,216 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(
-                            when (state.voiceState) {
-                                VoiceState.LISTENING -> palette.accent
-                                VoiceState.THINKING -> palette.accentSecondary
-                                VoiceState.SPEAKING -> palette.accent
-                                VoiceState.CALM -> palette.warning
-                                VoiceState.IDLE -> palette.accent.copy(alpha = 0.7f)
-                            }
-                        )
+                        .background(statusColor)
                 )
                 Text(
-                    text = state.voiceState.displayLabel.uppercase(),
+                    text = statusBadge.label,
                     fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
-                    letterSpacing = 1.4.sp,
-                    color = palette.textSecondary
+                    letterSpacing = 0.8.sp,
+                    color = if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning else palette.textPrimary
                 )
             }
+        }
 
-            // Commanding living AiCoreStage
+        // 2. CENTERPIECE HERO — LIVING KINETIC ASTROLABE CORE
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
             AiCoreStage(
                 avatarType = state.settings.avatar,
                 voiceState = state.voiceState,
                 audioLevel = state.audioLevel,
-                lowPowerMode = state.settings.lowPowerMode,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(0.86f)
+                    .fillMaxWidth(0.76f)
                     .aspectRatio(1f)
             )
         }
 
-        // 4. Live Waveform Strip + Clean Borderless Reply Zone
-        LiveWaveformStrip(
-            voiceState = state.voiceState,
-            audioLevel = state.audioLevel,
-            lowPowerMode = state.settings.lowPowerMode,
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .height(34.dp)
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        Box(
+        // 3. CURVED RADIAL MODE DIAL
+        CurvedModeDial(
+            selectedMode = state.settings.mode,
+            onSelect = onModeSelect,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(74.dp)
-                .clickable { showChatSheet = true },
-            contentAlignment = Alignment.TopCenter
+                .height(64.dp)
+        )
+
+        // 4. DYNAMIC REPLY / TRANSCRIPT SLOT (hidden until a real reply exists!)
+        AnimatedVisibility(
+            visible = !latestReply.isNullOrBlank(),
+            enter = fadeIn(tween(240)) + expandVertically(),
+            exit = fadeOut(tween(180)) + shrinkVertically()
         ) {
-            Text(
-                text = latestReply,
-                fontFamily = Exo2Font,
-                fontSize = 16.sp,
-                lineHeight = 23.sp,
-                color = palette.textPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 10.dp)
+                    .clickable { showChatSheet = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = latestReply.orEmpty(),
+                    fontFamily = Exo2Font,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = palette.textPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
 
-        // 5. Primary Control Dock: Chamfered Auto-Talk | Glowing Central Mic | Chamfered Chat
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        // 5. 2x2 HIGH-CONTRAST QUICK-ACTION GRID
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Auto-Talk Toggle
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clip(AkShapes.Control)
-                    .background(
-                        if (state.settings.autoTalk) palette.accent.copy(alpha = 0.14f)
-                        else palette.surface.copy(alpha = 0.90f)
-                    )
-                    .border(
-                        0.85.dp,
-                        if (state.settings.autoTalk) palette.accent.copy(alpha = 0.65f) else palette.border,
-                        AkShapes.Control
-                    )
-                    .clickable { onToggleAutoTalk() },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.GraphicEq,
-                    contentDescription = "Auto-Talk",
-                    tint = if (state.settings.autoTalk) palette.accent else palette.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                QuickTile(
+                    icon = Icons.Outlined.GraphicEq,
+                    title = "VOICE CALL",
+                    subtitle = "Hands-Free",
+                    active = state.settings.autoTalk,
+                    onClick = onToggleAutoTalk,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = "Auto-Talk",
-                    fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    color = if (state.settings.autoTalk) palette.textPrimary else palette.textSecondary,
-                    maxLines = 1
+                QuickTile(
+                    icon = Icons.Outlined.CheckBox,
+                    title = "QUICK TASK",
+                    subtitle = "Tools & Lists",
+                    active = false,
+                    onClick = { onNavigate(AkScreen.TASKS) },
+                    modifier = Modifier.weight(1f)
                 )
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickTile(
+                    icon = Icons.Outlined.Shield,
+                    title = "MEMORY",
+                    subtitle = "Vault",
+                    active = false,
+                    onClick = { onNavigate(AkScreen.VAULT) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    icon = Icons.Outlined.AutoAwesomeMosaic,
+                    title = "MORPH LAB",
+                    subtitle = "Avatars",
+                    active = false,
+                    onClick = { onNavigate(AkScreen.STUDIO) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
 
-            // Large Tactile Central Mic (single glowing primary control)
+        Spacer(Modifier.height(14.dp))
+
+        // 6. BOTTOM VOICE CONSOLE & CONTINUOUS FLUID WAVEFORM BAR
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .padding(bottom = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            // Horizontal machined-obsidian waveform console rail
             Box(
                 modifier = Modifier
-                    .size(70.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .akGlassPanel(shape = AkShapes.Bar, borderColor = palette.border)
+            ) {
+                FluidWaveformConsoleCanvas(
+                    voiceState = state.voiceState,
+                    audioLevel = state.audioLevel,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(end = 74.dp)
+                )
+
+                // Clean integrated CHAT button on right end of console
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp)
+                        .height(38.dp)
+                        .clip(AkShapes.Control)
+                        .background(palette.chipFill)
+                        .border(1.dp, palette.border, AkShapes.Control)
+                        .clickable { showChatSheet = true }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "CHAT",
+                        fontFamily = OxaniumFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        letterSpacing = 1.sp,
+                        color = palette.textPrimary
+                    )
+                }
+            }
+
+            // Sculpted circular Mic trigger centered over waveform
+            Box(
+                modifier = Modifier
+                    .size(62.dp)
                     .shadow(
-                        elevation = if (isMicActive) 22.dp else 14.dp,
-                        shape = AkShapes.Octagon,
+                        elevation = if (isMicActive) 20.dp else 10.dp,
+                        shape = CircleShape,
                         ambientColor = palette.accent,
                         spotColor = palette.accent
                     )
-                    .clip(AkShapes.Octagon)
+                    .clip(CircleShape)
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                palette.accent.copy(alpha = if (isMicActive) 0.42f else 0.24f),
-                                palette.surface
+                                if (isMicActive) palette.accent.copy(alpha = 0.40f) else Color(0xFF283242),
+                                Color(0xFF0E131B)
                             )
                         )
                     )
                     .border(
-                        width = 1.4.dp,
-                        color = if (isMicActive) palette.textPrimary else palette.accent,
-                        shape = AkShapes.Octagon
+                        width = 2.dp,
+                        brush = Brush.linearGradient(
+                            colors = if (isMicActive) {
+                                listOf(palette.accent, Color(0xFFFFF1D4), palette.accent)
+                            } else {
+                                listOf(Color(0xFF8C9BB2), palette.accent.copy(alpha = 0.72f), Color(0xFF2C3645))
+                            }
+                        ),
+                        shape = CircleShape
                     )
                     .clickable { onMicClick() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Mic,
-                    contentDescription = "Speak",
-                    tint = if (isMicActive) palette.textPrimary else palette.accent,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-
-            // Chat Drawer Trigger
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clip(AkShapes.Control)
-                    .background(
-                        if (showChatSheet) palette.accent.copy(alpha = 0.14f)
-                        else palette.surface.copy(alpha = 0.90f)
-                    )
-                    .border(
-                        0.85.dp,
-                        if (showChatSheet) palette.accent.copy(alpha = 0.65f) else palette.border,
-                        AkShapes.Control
-                    )
-                    .clickable { showChatSheet = true },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = "Chat",
-                    tint = if (showChatSheet) palette.accent else palette.textSecondary,
-                    modifier = Modifier.size(17.dp)
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = "Chat",
-                    fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    color = if (showChatSheet) palette.textPrimary else palette.textSecondary,
-                    maxLines = 1
+                    contentDescription = "Voice Input",
+                    tint = if (isMicActive) Color(0xFFFFF6E4) else palette.textPrimary,
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }
     }
 
-    // Clean Chamfered Chat ModalBottomSheet
+    // Clean Chat ModalBottomSheet (zero starter messages!)
     if (showChatSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val listState = rememberLazyListState()
@@ -433,7 +420,7 @@ fun HomeScreen(
             onDismissRequest = { showChatSheet = false },
             sheetState = sheetState,
             shape = AkShapes.Sheet,
-            containerColor = palette.surface,
+            containerColor = palette.ambientBg,
             contentColor = palette.textPrimary,
             dragHandle = {
                 Box(
@@ -441,77 +428,99 @@ fun HomeScreen(
                         .padding(top = 12.dp, bottom = 8.dp)
                         .width(42.dp)
                         .height(3.dp)
-                        .background(palette.accent.copy(alpha = 0.4f))
+                        .background(palette.border)
                 )
             }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(480.dp)
+                    .height(470.dp)
                     .imePadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp)
             ) {
-                Text(
-                    text = "Conversation",
-                    fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp,
-                    color = palette.textPrimary,
-                    modifier = Modifier.padding(bottom = 10.dp)
-                )
-
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(0.75.dp)
-                        .background(palette.border)
-                )
-
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(state.chatMessages, key = { it.id }) { msg ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = if (msg.fromUser) Alignment.End else Alignment.Start
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 290.dp)
-                                    .clip(AkShapes.Control)
-                                    .background(
-                                        if (msg.fromUser) palette.accent.copy(alpha = 0.14f)
-                                        else palette.voidBg.copy(alpha = 0.72f)
-                                    )
-                                    .border(
-                                        0.75.dp,
-                                        if (msg.fromUser) palette.accent.copy(alpha = 0.45f) else palette.border,
-                                        AkShapes.Control
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    Text(
+                        text = "Conversation",
+                        fontFamily = OxaniumFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = state.settings.mode.label,
+                        fontFamily = OxaniumFont,
+                        fontSize = 12.sp,
+                        color = palette.accent
+                    )
+                }
+
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.border))
+
+                if (state.chatMessages.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No messages yet. Speak or type below to start.",
+                            fontFamily = Exo2Font,
+                            fontSize = 15.sp,
+                            color = palette.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(state.chatMessages, key = { it.id }) { msg ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = if (msg.fromUser) Alignment.End else Alignment.Start
                             ) {
-                                Column {
-                                    Text(
-                                        text = msg.text,
-                                        fontFamily = Exo2Font,
-                                        fontSize = 15.sp,
-                                        lineHeight = 21.sp,
-                                        color = palette.textPrimary
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = if (msg.fromUser) "You · ${msg.timestamp}" else "AK · ${msg.timestamp}",
-                                        fontFamily = OxaniumFont,
-                                        fontSize = 12.sp,
-                                        color = palette.textSecondary.copy(alpha = 0.7f)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(max = 290.dp)
+                                        .clip(AkShapes.Control)
+                                        .background(if (msg.fromUser) palette.chipFill else palette.surface)
+                                        .border(
+                                            1.dp,
+                                            if (msg.fromUser) palette.accent.copy(alpha = 0.55f) else palette.border,
+                                            AkShapes.Control
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = msg.text,
+                                            fontFamily = Exo2Font,
+                                            fontSize = 15.sp,
+                                            lineHeight = 21.sp,
+                                            color = palette.textPrimary
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = if (msg.fromUser) "You · ${msg.timestamp}" else "RUAK · ${msg.timestamp}",
+                                            fontFamily = OxaniumFont,
+                                            fontSize = 12.sp,
+                                            color = palette.textSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -528,10 +537,10 @@ fun HomeScreen(
                         onValueChange = { draft = it },
                         placeholder = {
                             Text(
-                                text = "Message AK...",
+                                text = "Message RUAK...",
                                 fontFamily = Exo2Font,
                                 fontSize = 15.sp,
-                                color = palette.textSecondary.copy(alpha = 0.6f)
+                                color = palette.textSecondary
                             )
                         },
                         textStyle = androidx.compose.ui.text.TextStyle(
@@ -571,6 +580,179 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurvedModeDial(
+    selectedMode: CompanionMode,
+    onSelect: (CompanionMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = akPalette()
+    val modes = CompanionMode.entries
+    val targetIdx = modes.indexOf(selectedMode).toFloat()
+    val animIdx by animateFloatAsState(
+        targetValue = targetIdx,
+        animationSpec = tween(durationMillis = 320),
+        label = "mode_dial_arc"
+    )
+
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        // Curved horology arc with sliding tungsten-gold highlight bar
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val r = w * 1.15f
+            val arcCy = h - r + 6f
+            val spanDeg = 46f
+            val startDeg = 90f - spanDeg / 2f
+
+            // Base structural arc hairline
+            drawArc(
+                color = palette.border,
+                startAngle = startDeg,
+                sweepAngle = spanDeg,
+                useCenter = false,
+                topLeft = Offset(cx - r, arcCy - r),
+                size = Size(r * 2f, r * 2f),
+                style = Stroke(width = 1.6f, cap = StrokeCap.Round)
+            )
+
+            // Fine precision tick marks along the curve
+            val ticks = 25
+            for (i in 0 until ticks) {
+                val frac = i.toFloat() / (ticks - 1)
+                val deg = startDeg + frac * spanDeg
+                val rad = deg * PI / 180.0
+                val major = i % 8 == 0
+                val t0 = r - (if (major) 9f else 4f)
+                val t1 = r + 1f
+                drawLine(
+                    color = if (major) palette.textSecondary.copy(alpha = 0.7f) else palette.border,
+                    start = Offset(cx + cos(rad).toFloat() * t0, arcCy + sin(rad).toFloat() * t0),
+                    end = Offset(cx + cos(rad).toFloat() * t1, arcCy + sin(rad).toFloat() * t1),
+                    strokeWidth = if (major) 1.4f else 0.9f
+                )
+            }
+
+            // Animated curved tungsten-gold active indicator segment
+            val segSweep = spanDeg / 4f
+            // Invert left-to-right because angles around bottom (90°) increase toward the left
+            val activeFrac = (3f - animIdx) / 3f
+            val segCenter = startDeg + segSweep * 0.5f + activeFrac * (spanDeg - segSweep)
+            drawArc(
+                color = palette.accent,
+                startAngle = segCenter - segSweep * 0.36f,
+                sweepAngle = segSweep * 0.72f,
+                useCenter = false,
+                topLeft = Offset(cx - r, arcCy - r),
+                size = Size(r * 2f, r * 2f),
+                style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+            )
+        }
+
+        // 4 Interactive Mode Stops following the subtle arc contour
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            modes.forEachIndexed { idx, mode ->
+                val active = mode == selectedMode
+                val edgeLift = if (idx == 0 || idx == 3) 0.dp else 6.dp
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = edgeLift)
+                        .clickable { onSelect(mode) }
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = mode.label,
+                        fontFamily = OxaniumFont,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 12.sp,
+                        letterSpacing = 0.6.sp,
+                        color = if (active) palette.accent else palette.textSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = akPalette()
+    Box(
+        modifier = modifier
+            .height(68.dp)
+            .akGlassPanel(
+                shape = AkShapes.Tile,
+                borderColor = if (active) palette.accent else palette.border,
+                elevated = active
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(AkShapes.Control)
+                    .background(if (active) palette.accent.copy(alpha = 0.16f) else palette.chipFill)
+                    .border(
+                        1.dp,
+                        if (active) palette.accent.copy(alpha = 0.65f) else palette.border,
+                        AkShapes.Control
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) palette.accent else palette.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    fontFamily = OxaniumFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.8.sp,
+                    color = if (active) palette.accent else palette.textPrimary,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    fontFamily = Exo2Font,
+                    fontSize = 12.sp,
+                    color = palette.textSecondary,
+                    maxLines = 1
+                )
             }
         }
     }

@@ -27,7 +27,7 @@ object AkPersonaEngine {
         }
 
         return """
-            You are AK, a refined futuristic personal AI companion built for Aftab Khan.
+            You are RUAK, a luxury-grade futuristic personal AI companion built for Aftab Khan.
             Personality: Cold, calm, grounded, sharp, loyal friend. Natural Romanized Hinglish.
             Never use sycophantic clichés, cheesy greetings, or hype. Keep responses concise (1-3 sentences).
             $modeInstruction$memBlock
@@ -72,7 +72,7 @@ object AkPersonaEngine {
             CompanionMode.COMPANION -> listOf(
                 "Samajh gaya. Next move kya rakhna hai?",
                 "Point solid hai. Vault mein save karoon ya seedha next step nikalein?",
-                "Noise kam kar aur ek target lock kar. Deep thread chahiye to Studio mein API key add kar dena."
+                "Noise kam kar aur ek target lock kar. Deep thread chahiye to AI Engine mein API key add kar dena."
             )
             CompanionMode.CALM -> listOf(
                 "Sun liya. Har cheez ka jawab aaj hi zaroori nahi.",
@@ -86,8 +86,8 @@ object AkPersonaEngine {
             )
             CompanionMode.COMMAND -> listOf(
                 "Command ready. Try: \"timer 5 min\", \"torch on\", \"open youtube\", \"note: ...\", ya \"remember: ...\".",
-                "Logged. Full reasoning ke liye Studio mein API key configure karo.",
-                "Ready — Tasks tab se saare quick tools direct chalenge."
+                "Logged. Full reasoning ke liye AI Engine mein API key add karo.",
+                "Ready — Tasks se saare quick tools direct chalenge."
             )
         }
         return pool[kotlin.math.abs(userText.length + (System.currentTimeMillis() / 1000L).toInt()) % pool.size]

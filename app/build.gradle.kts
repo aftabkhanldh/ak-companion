@@ -13,11 +13,31 @@ android {
         applicationId = "com.aftabkhan.akcompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-phase1"
+        versionCode = 2
+        versionName = "1.1.0-ruak"
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        create("persistentDebug") {
+            val envPath = System.getenv("RUAK_KEYSTORE_PATH")
+            val envStore = envPath?.let { file(it) }?.takeIf { it.exists() }
+            val fallbackStore = file("ruak-dev.jks")
+
+            if (envStore != null) {
+                storeFile = envStore
+                storePassword = System.getenv("RUAK_KEYSTORE_PASSWORD") ?: "ruakdevpass"
+                keyAlias = System.getenv("RUAK_KEY_ALIAS") ?: "ruak-dev"
+                keyPassword = System.getenv("RUAK_KEY_PASSWORD") ?: "ruakdevpass"
+            } else if (fallbackStore.exists()) {
+                storeFile = fallbackStore
+                storePassword = "ruakdevpass"
+                keyAlias = "ruak-dev"
+                keyPassword = "ruakdevpass"
+            }
         }
     }
 
@@ -33,6 +53,7 @@ android {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("persistentDebug")
         }
     }
 
@@ -82,17 +103,17 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // Local Persistence: Room (Supabase-ready schema) + DataStore Preferences
+    // Local Persistence: Room + DataStore Preferences
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // Secure API Key Storage (EncryptedSharedPreferences)
+    // Secure API Key Storage
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    // Lightweight HTTP Client for Gemini API
+    // HTTP Client
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

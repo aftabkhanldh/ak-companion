@@ -1,859 +1,564 @@
 /**
- * AK Companion — Phase 1 Web Preview Orchestrator
- * Manages 60fps loop, 6 screens, live studio morph previews, chat/voice HUD,
- * Command Core modules, Memory Vault CRUD, and Architect Dossier.
+ * RUAK Part 1 — 1:1 Interactive Web Preview Controller
  */
 (function () {
-  const { THEMES, AVATARS, MODES, MEMORY_CATEGORIES, ARCHITECT, getTheme, getMode, getAvatar } = window.AKConfig;
-  const Store = window.AKStore;
-  const Bg = window.AKBackground;
-  const Av = window.AKAvatars;
-  const AI = window.AKAIEngine;
-  const Tasks = window.AKTasks;
+  const { THEMES, AVATARS, MODES, ROUTES, MEMORY_CATEGORIES, ARCHITECT, getTheme, getMode } = window.RUAKConfig;
+  const Store = window.RUAKStore;
+  const Bg = window.RUAKBackground;
+  const Av = window.RUAKAvatars;
+  const AI = window.RUAKAI;
+  const Tasks = window.RUAKTasks;
 
   let settings = Store.getSettings();
   let chatHistory = Store.listChat();
-  let activeScreen = 'hud';
-  let voiceState = 'idle'; // idle | listening | thinking | speaking | sukoon
-  let audioLevel = 0;
-  let audioTarget = 0;
-  let animTime = 0;
-  let lastTs = 0;
-  let toastTimer = null;
-  let selectedCategory = 'ALL';
-  let editingMemoryId = null;
+  let activeRoute = 'home';
+  let voiceState = 'idle'; // idle | listening | thinking | speaking | calm
+  let audioLevel = 0, audioTarget = 0, animTime = 0, lastTs = 0;
   let studioCanvases = [];
+  let selectedVaultCat = 'All';
+  let editingMemId = null;
+  let toastTimer = null;
+  let splashRaf = null;
+  let micSimTimer = null;
 
-  // DOM helpers
-  const $ = (sel) => document.querySelector(sel);
-  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function showToast(msg, duration = 2600) {
+  function showToast(msg, ms = 2400) {
     const el = $('#toast');
     if (!el) return;
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
 
   /* ========================================================================
-     LOGOS & STATIC BOOTSTRAP
+     3.5-SECOND CINEMATIC INTRO SPLASH (ZERO LOADING BAR)
      ======================================================================== */
-  function injectLogos() {
-    $('#boot-logo').innerHTML = window.AKLogo.createSvg({ width: '100%' });
-    $('#topbar-logo').innerHTML = window.AKLogo.createSvg({ width: '44px', showScan: false });
-    $('#dossier-logo').innerHTML = window.AKLogo.createSvg({ width: '100%' });
+  function drawSplashRings(progress) {
+    const c = $('#splash-ring-canvas');
+    if (!c) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const sz = 268;
+    if (c.width !== sz * dpr) { c.width = sz * dpr; c.height = sz * dpr; }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, sz, sz);
+    if (progress <= 0) return;
+
+    const ease = 1 - Math.pow(1 - progress, 3);
+    const cx = sz / 2, cy = sz / 2;
+    const rOuter = sz * 0.48, rMid = sz * 0.42, rInner = sz * 0.36;
+    const sweep = Math.PI * 2 * ease;
+
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate((-55 + 55 * ease) * Math.PI / 180);
+    ctx.strokeStyle = `rgba(124,138,158,${(0.42 * ease).toFixed(3)})`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(0, 0, rOuter, -Math.PI / 2, -Math.PI / 2 + sweep); ctx.stroke();
+    ctx.restore();
+
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate((75 - 75 * ease) * Math.PI / 180);
+    ctx.strokeStyle = `rgba(226,180,110,${(0.55 * ease).toFixed(3)})`; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.arc(0, 0, rMid, 0, sweep * 0.72); ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = `rgba(46,59,80,${(0.75 * ease).toFixed(3)})`; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.arc(cx, cy, rInner, Math.PI / 2, Math.PI / 2 + sweep); ctx.stroke();
+
+    const visibleTicks = Math.floor(60 * ease);
+    for (let i = 0; i < visibleTicks; i++) {
+      const a = (i * 6 - 90) * Math.PI / 180;
+      const major = i % 5 === 0;
+      const r0 = rOuter - (major ? 9 : 4), r1 = rOuter + 1;
+      ctx.strokeStyle = major ? `rgba(226,180,110,${(0.68 * ease).toFixed(3)})` : `rgba(124,138,158,${(0.32 * ease).toFixed(3)})`;
+      ctx.lineWidth = major ? 1.3 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.stroke();
+    }
   }
 
-  function runBootSequence() {
-    const boot = $('#boot-screen');
-    const status = $('#boot-status');
-    const bar = $('#boot-progress');
-    const steps = [
-      { pct: 24, text: 'OPTICS ONLINE' },
-      { pct: 58, text: 'MEMORY VAULT MOUNTED' },
-      { pct: 86, text: 'VOICE CORE STANDBY' },
-      { pct: 100, text: 'AK ONLINE' }
-    ];
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      boot.classList.add('hidden');
-      setTimeout(() => { boot.style.display = 'none'; }, 600);
+  function startSplash() {
+    const splash = $('#splash-screen');
+    splash.classList.remove('hidden', 'exiting', 'playing');
+    void splash.offsetWidth; // Force reflow for replay
+    splash.classList.add('playing');
+    const start = performance.now();
+    if (splashRaf) cancelAnimationFrame(splashRaf);
+    const loop = (now) => {
+      const elapsed = now - start;
+      const ringP = Math.max(0, Math.min(1, (elapsed - 500) / 1300));
+      drawSplashRings(ringP);
+      if (elapsed < 2200) splashRaf = requestAnimationFrame(loop);
     };
+    splashRaf = requestAnimationFrame(loop);
+  }
 
-    steps.forEach((st, idx) => {
-      setTimeout(() => {
-        if (done) return;
-        bar.style.width = st.pct + '%';
-        status.textContent = st.text;
-      }, 320 * (idx + 1));
-    });
-
-    const autoTimer = setTimeout(finish, 1850);
-    $('#boot-skip-btn').addEventListener('click', () => {
-      clearTimeout(autoTimer);
-      finish();
-    });
-    boot.addEventListener('click', (e) => {
-      if (e.target === boot) {
-        clearTimeout(autoTimer);
-        finish();
-      }
-    });
+  function enterFromSplash() {
+    const splash = $('#splash-screen');
+    splash.classList.add('exiting');
+    setTimeout(() => { splash.classList.add('hidden'); }, 440);
   }
 
   /* ========================================================================
-     THEME, MODE & VOICE STATE
+     REAL RUNTIME STATUS CAPSULE
      ======================================================================== */
-  function applyTheme(themeId) {
-    const theme = getTheme(themeId);
-    settings = Store.saveSettings({ themeId: theme.id });
-    document.documentElement.setAttribute('data-theme', theme.id);
-    Bg.setTheme(theme.id);
-    $('#topbar-env').textContent = theme.name.toUpperCase();
-    renderThemeGrid();
-  }
-
-  function applyMode(modeId, announce = false) {
-    const mode = getMode(modeId);
-    settings = Store.saveSettings({ modeId: mode.id });
-    document.documentElement.style.setProperty('--mode-tint', mode.tint);
-    $$('.mode-pill').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode.id));
-    if (mode.id === 'sukoon' && voiceState === 'idle') setVoiceState('sukoon');
-    else if (mode.id !== 'sukoon' && voiceState === 'sukoon') setVoiceState('idle');
-
-    if (announce) {
-      updateHudLine(mode.greeting);
-      appendChat('ak', mode.greeting, mode.id, 'MODE SHIFT');
-      if (settings.autoTalk) speakOut(mode.greeting);
-      showToast(`${mode.label.toUpperCase()} MODE ACTIVE`);
-    }
-  }
-
-  function setVoiceState(state) {
-    voiceState = state;
-    const dot = $('#state-dot');
-    const lbl = $('#state-label');
-    const mic = $('#mic-btn');
-    if (dot) dot.className = 'state-dot ' + state;
-    if (lbl) lbl.textContent = state === 'idle' ? 'STANDBY' : state.toUpperCase();
-    if (mic) mic.classList.toggle('listening', state === 'listening');
-
-    if (state === 'listening') audioTarget = 0.72;
-    else if (state === 'speaking') audioTarget = 0.85;
-    else if (state === 'thinking') audioTarget = 0.35;
-    else audioTarget = 0.0;
-  }
-
-  function updateHudLine(text) {
-    const el = $('#hud-last-line');
-    if (el) el.textContent = text;
-  }
-
-  function updateAvatarCaption() {
-    const av = getAvatar(settings.avatarId);
-    const mode = getMode(settings.modeId);
-    $('#hud-avatar-name').textContent = av.name.toUpperCase();
-    $('#hud-mode-tag').textContent = mode.label.toUpperCase();
-  }
-
-  /* ========================================================================
-     NAVIGATION
-     ======================================================================== */
-  function navigate(screenId) {
-    activeScreen = screenId;
-    $$('.screen').forEach(s => s.classList.toggle('active', s.id === `screen-${screenId}`));
-    $$('.dock-item').forEach(d => d.classList.toggle('active', d.dataset.screen === screenId));
-    if (screenId !== 'hud') toggleDrawer(false);
-    if (screenId === 'vault') renderMemories();
-    if (screenId === 'command') renderCommandLog();
-  }
-
-  /* ========================================================================
-     CHAT DRAWER, AI & VOICE
-     ======================================================================== */
-  function toggleDrawer(force) {
-    const drawer = $('#chat-drawer');
-    const isOpen = typeof force === 'boolean' ? force : !drawer.classList.contains('open');
-    drawer.classList.toggle('open', isOpen);
-    $('#drawer-toggle-btn').classList.toggle('active', isOpen);
-    if (isOpen) {
-      const box = $('#chat-messages');
-      box.scrollTop = box.scrollHeight;
-      setTimeout(() => $('#chat-input').focus(), 200);
-    }
-  }
-
-  function renderEngineBadge() {
+  function updateStatusCapsule() {
+    const cap = $('#status-capsule');
+    const lbl = $('#status-label');
     const hasKey = Boolean(Store.getApiKey());
-    const badge = $('#drawer-engine-badge');
-    if (badge) {
-      badge.textContent = hasKey ? (settings.geminiModel || 'GEMINI').toUpperCase() : 'LOCAL CORE';
-      badge.style.color = hasKey ? 'var(--accent)' : 'var(--text-muted)';
+    let text = 'KEY REQUIRED';
+    let cls = 'status-capsule';
+    if (voiceState === 'listening') { text = 'LISTENING'; cls += ' listening'; }
+    else if (voiceState === 'thinking') { text = 'THINKING'; cls += ' thinking'; }
+    else if (voiceState === 'speaking') { text = 'SPEAKING'; }
+    else if (hasKey) { text = 'STANDBY'; }
+    else { text = 'KEY REQUIRED'; cls += ' key-required'; }
+    cap.className = cls;
+    lbl.textContent = text;
+  }
+
+  function setVoiceState(s) {
+    voiceState = s;
+    $('#mic-btn').classList.toggle('listening', s === 'listening');
+    audioTarget = s === 'listening' ? 0.85 : s === 'speaking' ? 0.90 : s === 'thinking' ? 0.35 : 0;
+    updateStatusCapsule();
+  }
+
+  /* ========================================================================
+     CURVED RADIAL MODE DIAL
+     ======================================================================== */
+  function renderModeDial() {
+    const idx = Math.max(0, MODES.findIndex(m => m.id === settings.modeId));
+    const arc = $('#mode-dial-active-arc');
+    // Precomputed curved segments matching SVG quadratic arc path
+    const totalLen = arc.dataset.len ? parseFloat(arc.dataset.len) : $('#mode-dial-base-arc').getTotalLength();
+    arc.dataset.len = totalLen;
+    const segLen = totalLen / 4;
+    const pad = segLen * 0.14;
+    arc.style.strokeDasharray = `${(segLen - pad * 2).toFixed(1)} ${totalLen.toFixed(1)}`;
+    arc.style.strokeDashoffset = `${(-(idx * segLen + pad)).toFixed(1)}`;
+    $$('.mode-stop').forEach(b => b.classList.toggle('active', b.dataset.mode === settings.modeId));
+    document.documentElement.style.setProperty('--mode-tint', getMode(settings.modeId).tint);
+  }
+
+  /* ========================================================================
+     NAVIGATION & CATEGORIZED DRAWER
+     ======================================================================== */
+  const ICONS = {
+    home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    studio: '<rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/>',
+    environments: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/>',
+    voice_lab: '<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>',
+    tasks: '<rect x="4" y="4" width="16" height="16"/><path d="M8 12l3 3 5-6"/>',
+    notes: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/>',
+    routines: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    vault: '<path d="M12 3l8 3.5V12c0 4.8-3.4 8-8 9.5C7.4 20 4 16.8 4 12V6.5z"/>',
+    history: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/>',
+    ai_setup: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2"/>',
+    permissions: '<rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    overlay: '<polygon points="12 3 21 8 12 13 3 8"/><path d="M3 12.5l9 5 9-5M3 17l9 5 9-5"/>',
+    preferences: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
+    dossier: '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>'
+  };
+
+  function renderDrawer() {
+    const groups = ['COMPANION', 'UTILITIES', 'MEMORY & INTELLIGENCE', 'SYSTEM'];
+    $('#drawer-groups').innerHTML = groups.map(cat => `
+      <div class="drawer-group">
+        <div class="drawer-group-label">${cat}</div>
+        ${ROUTES.filter(r => r.category === cat).map(r => `
+          <button type="button" class="drawer-item ${activeRoute === r.id ? 'active' : ''}" data-route="${r.id}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square">${ICONS[r.id] || ICONS.home}</svg>
+            <span>${esc(r.label)}</span>
+          </button>
+        `).join('')}
+      </div>
+    `).join('');
+    $$('[data-route]').forEach(btn => btn.addEventListener('click', () => {
+      openDrawer(false);
+      navigateRoute(btn.dataset.route);
+    }));
+  }
+
+  function openDrawer(show) {
+    $('#nav-drawer').classList.toggle('open', show);
+    $('#drawer-backdrop').classList.toggle('open', show);
+    $('#dock-menu-btn').classList.toggle('active', show);
+  }
+
+  function navigateRoute(routeId) {
+    activeRoute = routeId;
+    const screenMap = {
+      home: 'home',
+      studio: 'studio', environments: 'studio', voice_lab: 'studio',
+      tasks: 'tasks', notes: 'tasks',
+      vault: 'vault',
+      dossier: 'dossier',
+      ai_setup: 'module', history: 'module', permissions: 'module', overlay: 'module', preferences: 'module', routines: 'module'
+    };
+    const screen = screenMap[routeId] || 'home';
+    $$('.screen').forEach(el => {
+      const isTarget = el.id === `screen-${screen}`;
+      el.classList.toggle('active', isTarget);
+      if (isTarget) el.scrollTop = 0;
+    });
+    window.scrollTo(0, 0);
+    const routeMeta = ROUTES.find(r => r.id === routeId) || ROUTES[0];
+    $$('.dock-item[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === routeMeta.tab));
+    if (screen === 'module') renderModuleRoute(routeId);
+    if (screen === 'vault') renderMemories();
+    renderDrawer();
+  }
+
+  /* ========================================================================
+     REPLY SLOT, CHAT SHEET & VOICE INTERACTION
+     ======================================================================== */
+  function updateReplySlot() {
+    const slot = $('#reply-slot');
+    const lastReply = [...chatHistory].reverse().find(m => m.role === 'ruak');
+    if (lastReply && lastReply.text) {
+      slot.textContent = lastReply.text;
+      slot.classList.add('visible');
+    } else {
+      slot.textContent = '';
+      slot.classList.remove('visible');
     }
   }
 
   function renderChat() {
     const box = $('#chat-messages');
+    if (!chatHistory.length) {
+      box.innerHTML = `<div class="chat-empty">No messages yet. Speak or type below to start.</div>`;
+      return;
+    }
     box.innerHTML = chatHistory.map(m => `
-      <div class="msg ${m.role === 'user' ? 'user' : 'ak'}">
-        <div>${escapeHtml(m.text)}</div>
-        <div class="msg-meta">
-          <span>${m.role === 'user' ? 'YOU' : 'AK'}</span>
-          <span>${escapeHtml(m.mode || '').toUpperCase()}</span>
-          ${m.source ? `<span>${escapeHtml(m.source)}</span>` : ''}
-          <span>${escapeHtml(m.ts || '')}</span>
-        </div>
+      <div class="msg ${m.role === 'user' ? 'user' : ''}">
+        <div>${esc(m.text)}</div>
+        <div class="msg-meta">${m.role === 'user' ? 'You' : 'RUAK'} · ${esc(m.ts)}</div>
       </div>
     `).join('');
     box.scrollTop = box.scrollHeight;
   }
 
-  function appendChat(role, text, mode, source) {
+  function appendChat(role, text) {
     const msg = {
-      id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       role,
       text,
-      mode: mode || settings.modeId,
-      source: source || '',
-      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
     };
     chatHistory.push(msg);
     Store.saveChat(chatHistory);
     renderChat();
-    return msg;
+    updateReplySlot();
   }
 
-  function speakOut(text) {
-    setVoiceState('speaking');
-    AI.speak(text, settings, {
-      onStart: () => setVoiceState('speaking'),
-      onEnd: () => {
-        setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
-        if (settings.autoTalk && activeScreen === 'hud' && AI.isSpeechInputSupported()) {
-          setTimeout(() => {
-            if (settings.autoTalk && voiceState !== 'speaking') triggerMic();
-          }, 420);
-        }
-      }
-    });
+  function openChatSheet(show) {
+    $('#chat-sheet').classList.toggle('open', show);
+    $('#chat-sheet-backdrop').classList.toggle('open', show);
+    if (show) { renderChat(); setTimeout(() => $('#chat-input').focus(), 200); }
   }
 
-  async function executeParsedCommand(cmd) {
-    switch (cmd.type) {
-      case 'torch': {
-        const on = Tasks.toggleTorch(cmd.on);
-        updateTorchButton();
-        renderCommandLog();
-        return on ? 'Torch beam engaged.' : 'Torch beam disengaged.';
-      }
-      case 'timer': {
-        Tasks.setTimer(cmd.seconds, updateTimerUi);
-        Tasks.startTimer(updateTimerUi, () => {
-          showToast('FOCUS TIMER COMPLETE');
-          speakOut('Timer complete.');
-        });
-        renderCommandLog();
-        return `Timer lock: ${cmd.label}. Background mein chal raha hai.`;
-      }
-      case 'alarm': {
-        const mm = String(cmd.minute).padStart(2, '0');
-        Tasks.pushLog(`ALARM INTENT -> ${cmd.hour}:${mm} ${cmd.meridiem}`);
-        renderCommandLog();
-        return `Alarm intent queued for ${cmd.hour}:${mm} ${cmd.meridiem || ''}. Android app pe seedha system Clock trigger hoga.`;
-      }
-      case 'open_app': {
-        const app = Tasks.getAppIntentMap().find(a => a.id === cmd.app);
-        Tasks.pushLog(`APP LAUNCH INTENT -> ${app ? app.pkg : cmd.app}`);
-        renderCommandLog();
-        return app
-          ? `${app.label} intent dispatched (${app.pkg}).`
-          : `${cmd.app} launch intent logged.`;
-      }
-      case 'call': {
-        Tasks.pushLog(`DIAL INTENT -> tel:${cmd.target}`);
-        renderCommandLog();
-        return `Dialer ready for ${cmd.target}. Android pe ACTION_DIAL launch hoga.`;
-      }
-      case 'add_task': {
-        Store.addTask(cmd.text);
-        renderTasks();
-        Tasks.pushLog(`QUICK NOTE ADDED -> "${cmd.text}"`);
-        renderCommandLog();
-        return `Checklist mein add kar diya: "${cmd.text}".`;
-      }
-      case 'add_memory': {
-        Store.addMemory({
-          category: 'Custom Notes',
-          title: cmd.content.slice(0, 34) + (cmd.content.length > 34 ? '…' : ''),
-          content: cmd.content,
-          is_pinned: false
-        });
-        renderMemories();
-        Tasks.pushLog('MEMORY VAULT UPDATED');
-        renderCommandLog();
-        return 'Memory Vault mein lock kar diya.';
-      }
-      case 'search': {
-        const url = `https://www.google.com/search?q=${encodeURIComponent(cmd.query)}`;
-        Tasks.pushLog(`WEB SEARCH -> "${cmd.query}"`);
-        renderCommandLog();
-        window.open(url, '_blank', 'noopener,noreferrer');
-        return `Search launched for "${cmd.query}".`;
-      }
-      case 'telemetry': {
-        const bat = Tasks.getBattery();
-        return `Battery ${bat.level}%${bat.charging ? ' (charging)' : ''} • Media Vol ${Tasks.getVolume()}% • Mode ${getMode(settings.modeId).label}.`;
-      }
-      case 'theme': {
-        applyTheme(cmd.themeId);
-        return `Environment shifted to ${getTheme(cmd.themeId).name}.`;
-      }
-      default:
-        return null;
-    }
-  }
-
-  async function handleUserMessage(rawText) {
-    const text = (rawText || '').trim();
+  async function handleUserMessage(raw) {
+    const text = (raw || '').trim();
     if (!text) return;
-    appendChat('user', text, settings.modeId);
-    updateHudLine(`“${text}”`);
+    appendChat('user', text);
 
     const cmd = AI.parseCommand(text);
     if (cmd) {
-      setVoiceState('thinking');
-      const reply = await executeParsedCommand(cmd);
-      appendChat('ak', reply, settings.modeId, 'TASK CORE');
-      updateHudLine(reply);
+      let reply = '';
+      if (cmd.type === 'torch') {
+        const on = Tasks.toggleTorch(cmd.on);
+        $('#torch-btn').textContent = on ? 'Turn Off' : 'Turn On';
+        reply = on ? 'Flashlight on kar di.' : 'Flashlight band kar di.';
+      } else if (cmd.type === 'timer') {
+        Tasks.setTimer(cmd.seconds, updateTimerUi);
+        Tasks.startTimer(updateTimerUi, () => showToast('Timer complete'));
+        reply = `Timer set hai: ${cmd.label}.`;
+      } else if (cmd.type === 'add_task') {
+        Store.addTask(cmd.text); renderTasks();
+        reply = `Tasks mein add kar diya: "${cmd.text}"`;
+      } else if (cmd.type === 'add_memory') {
+        Store.addMemory({ category: 'Custom Notes', title: cmd.content.slice(0, 32), content: cmd.content });
+        renderMemories();
+        reply = 'Vault mein save kar diya.';
+      } else if (cmd.type === 'search') {
+        window.open(`https://www.google.com/search?q=${encodeURIComponent(cmd.query)}`, '_blank', 'noopener,noreferrer');
+        reply = `Search khol diya: ${cmd.query}.`;
+      } else if (cmd.type === 'theme') {
+        applyTheme(cmd.themeId);
+        reply = `Theme shift kar diya: ${getTheme(cmd.themeId).name}.`;
+      }
+      appendChat('ruak', reply);
       if (settings.autoTalk) speakOut(reply);
-      else setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
       return;
     }
 
     setVoiceState('thinking');
     try {
       const pinned = Store.listMemories().filter(m => m.is_pinned).slice(0, 6);
-      const res = await AI.generateReply({
+      const reply = await AI.generateReply({
         text,
         modeId: settings.modeId,
         history: chatHistory,
-        pinnedMemories: pinned,
+        pinned,
         apiKey: Store.getApiKey(),
         model: settings.geminiModel
       });
-      appendChat('ak', res.text, settings.modeId, res.source);
-      updateHudLine(res.text);
-      if (settings.autoTalk) speakOut(res.text);
-      else setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
-    } catch (err) {
-      const msg = `API error — ${err.message}. Local Core active.`;
-      appendChat('ak', msg, settings.modeId, 'FALLBACK');
-      updateHudLine(msg);
-      showToast('Gemini connection failed — check Studio key');
-      setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
+      appendChat('ruak', reply);
+      if (settings.autoTalk) speakOut(reply);
+      else setVoiceState('idle');
+    } catch {
+      appendChat('ruak', 'Connection error aaya hai. Key ya network check karo.');
+      showToast('Could not reach AI service');
+      setVoiceState('idle');
     }
   }
 
-  function triggerMic() {
+  function speakOut(text) {
+    setVoiceState('speaking');
+    AI.speak(text, settings, {
+      onStart: () => setVoiceState('speaking'),
+      onEnd: () => setVoiceState('idle')
+    });
+  }
+
+  function handleMicTap() {
+    clearTimeout(micSimTimer);
     if (voiceState === 'listening') {
       AI.stopListening();
-      setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
+      setVoiceState('idle');
       return;
     }
     AI.stopSpeaking();
-    const ok = AI.startListening({
+    const started = AI.startListening({
       lang: settings.voiceLang,
       onStart: () => setVoiceState('listening'),
-      onResult: (transcript) => {
-        setVoiceState('thinking');
-        handleUserMessage(transcript);
-      },
-      onError: (err) => {
-        setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
-        showToast(typeof err === 'string' && err.length > 16 ? err : 'Mic unavailable — Chat Drawer se type karo');
-      },
-      onEnd: () => {
-        if (voiceState === 'listening') {
-          setVoiceState(settings.modeId === 'sukoon' ? 'sukoon' : 'idle');
-        }
-      }
+      onResult: (t) => handleUserMessage(t),
+      onError: () => setVoiceState('idle'),
+      onEnd: () => { if (voiceState === 'listening') setVoiceState('idle'); }
     });
-    if (!ok) {
-      toggleDrawer(true);
+    // Graceful interactive state preview when browser lacks microphone recognition
+    if (!started) {
+      setVoiceState('listening');
+      showToast('Listening preview — tap again to stop');
+      micSimTimer = setTimeout(() => {
+        setVoiceState('thinking');
+        micSimTimer = setTimeout(() => {
+          setVoiceState('speaking');
+          micSimTimer = setTimeout(() => setVoiceState('idle'), 1800);
+        }, 1200);
+      }, 2200);
     }
   }
 
   /* ========================================================================
-     SCREEN 3 — AK STUDIO
+     STUDIO, TASKS, VAULT, DOSSIER & SECONDARY ROUTES
      ======================================================================== */
-  function renderAvatarGrid() {
-    const grid = $('#avatar-grid');
-    grid.innerHTML = AVATARS.map(a => `
-      <button type="button" class="avatar-card ${settings.avatarId === a.id ? 'active' : ''}" data-avatar="${a.id}">
-        <canvas data-preview-avatar="${a.id}"></canvas>
-        <div class="avatar-card-name">${escapeHtml(a.name)}</div>
-        <div class="avatar-card-tag">${escapeHtml(a.tag)}</div>
-      </button>
-    `).join('');
-
-    studioCanvases = $$('[data-preview-avatar]').map(c => ({
-      canvas: c,
-      avatarId: c.dataset.previewAvatar
-    }));
-
-    $$('.avatar-card').forEach(btn => {
-      btn.addEventListener('click', () => {
-        settings = Store.saveSettings({ avatarId: btn.dataset.avatar });
-        updateAvatarCaption();
-        renderAvatarGrid();
-        showToast(`AVATAR: ${getAvatar(settings.avatarId).name.toUpperCase()}`);
-      });
-    });
+  function applyTheme(id) {
+    const t = getTheme(id);
+    settings = Store.saveSettings({ themeId: t.id });
+    document.documentElement.setAttribute('data-theme', t.id);
+    Bg.setTheme(t.id);
+    renderThemes();
   }
 
-  function renderThemeGrid() {
-    const grid = $('#theme-grid');
-    if (!grid) return;
-    grid.innerHTML = THEMES.map(t => `
-      <button type="button" class="theme-card ${settings.themeId === t.id ? 'active' : ''}" data-theme-id="${t.id}">
+  function renderAvatars() {
+    const grid = $('#avatar-grid');
+    grid.innerHTML = AVATARS.map(a => `
+      <button type="button" class="ceramic-tile avatar-card ${settings.avatarId === a.id ? 'active' : ''}" data-avatar="${a.id}">
+        <canvas data-preview="${a.id}"></canvas>
+        <div class="avatar-card-name">${esc(a.name)}</div>
+      </button>
+    `).join('');
+    studioCanvases = $$('[data-preview]').map(c => ({ canvas: c, avatarId: c.dataset.preview }));
+    $$('[data-avatar]').forEach(b => b.addEventListener('click', () => {
+      settings = Store.saveSettings({ avatarId: b.dataset.avatar });
+      renderAvatars();
+      showToast(`Avatar set to ${window.RUAKConfig.getAvatar(b.dataset.avatar).name}`);
+    }));
+  }
+
+  function renderThemes() {
+    $('#theme-list').innerHTML = THEMES.map(t => `
+      <button type="button" class="ceramic-tile theme-row ${settings.themeId === t.id ? 'active' : ''}" data-theme-pick="${t.id}">
         <div class="theme-swatch" style="background:${t.swatch}"></div>
-        <div class="theme-info">
-          <div class="theme-name">${escapeHtml(t.name)}</div>
-          <div class="theme-desc">${escapeHtml(t.desc)}</div>
+        <div>
+          <div class="theme-name">${esc(t.name)}</div>
+          <div class="theme-desc">${esc(t.desc)}</div>
         </div>
       </button>
     `).join('');
-
-    $$('.theme-card').forEach(btn => {
-      btn.addEventListener('click', () => {
-        applyTheme(btn.dataset.themeId);
-        showToast(`ENV: ${getTheme(btn.dataset.themeId).name.toUpperCase()}`);
-      });
-    });
+    $$('[data-theme-pick]').forEach(b => b.addEventListener('click', () => {
+      applyTheme(b.dataset.themePick);
+      showToast(`Theme set to ${getTheme(b.dataset.themePick).name}`);
+    }));
   }
 
-  function bindStudioControls() {
-    const speedSlider = $('#voice-speed');
-    const pitchSlider = $('#voice-pitch');
-    const intensitySlider = $('#bg-intensity');
-
-    speedSlider.value = settings.voiceSpeed;
-    pitchSlider.value = settings.voicePitch;
-    intensitySlider.value = Math.round(settings.bgIntensity * 100);
-    $('#voice-speed-val').textContent = `${Number(settings.voiceSpeed).toFixed(2)}x`;
-    $('#voice-pitch-val').textContent = Number(settings.voicePitch).toFixed(2);
-    $('#bg-intensity-val').textContent = `${Math.round(settings.bgIntensity * 100)}%`;
-
-    speedSlider.addEventListener('input', () => {
-      const v = parseFloat(speedSlider.value);
-      settings = Store.saveSettings({ voiceSpeed: v });
-      $('#voice-speed-val').textContent = `${v.toFixed(2)}x`;
-    });
-    pitchSlider.addEventListener('input', () => {
-      const v = parseFloat(pitchSlider.value);
-      settings = Store.saveSettings({ voicePitch: v });
-      $('#voice-pitch-val').textContent = v.toFixed(2);
-    });
-    intensitySlider.addEventListener('input', () => {
-      const pct = parseInt(intensitySlider.value, 10);
-      settings = Store.saveSettings({ bgIntensity: pct / 100 });
-      Bg.setIntensity(pct / 100);
-      $('#bg-intensity-val').textContent = `${pct}%`;
-    });
-
-    // Tone & Lang pills
-    $$('[data-tone]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tone === settings.voiceTone);
-      btn.addEventListener('click', () => {
-        settings = Store.saveSettings({ voiceTone: btn.dataset.tone });
-        $$('[data-tone]').forEach(b => b.classList.toggle('active', b.dataset.tone === settings.voiceTone));
-      });
-    });
-    $$('[data-lang]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.lang === settings.voiceLang);
-      btn.addEventListener('click', () => {
-        settings = Store.saveSettings({ voiceLang: btn.dataset.lang });
-        $$('[data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === settings.voiceLang));
-      });
-    });
-
-    $('#test-voice-btn').addEventListener('click', () => {
-      speakOut('AK voice engine online. Tone aur speed lock ho gaye hain.');
-    });
-
-    // API Key config (browser localStorage only)
-    const keyInput = $('#gemini-key-input');
-    const modelInput = $('#gemini-model-input');
-    keyInput.value = Store.getApiKey();
-    modelInput.value = settings.geminiModel || 'gemini-2.5-flash';
-
-    $('#save-key-btn').addEventListener('click', () => {
-      Store.setApiKey(keyInput.value);
-      settings = Store.saveSettings({ geminiModel: modelInput.value.trim() || 'gemini-2.5-flash' });
-      renderEngineBadge();
-      showToast(keyInput.value.trim() ? 'Gemini key saved locally in browser' : 'Switched to Local Core');
-    });
-    $('#clear-key-btn').addEventListener('click', () => {
-      keyInput.value = '';
-      Store.setApiKey('');
-      renderEngineBadge();
-      showToast('API key cleared');
-    });
-  }
-
-  /* ========================================================================
-     SCREEN 4 — COMMAND CORE
-     ======================================================================== */
-  function updateTimerUi(display, running) {
-    $('#timer-readout').textContent = display;
+  function updateTimerUi(disp, running) {
+    $('#timer-readout').textContent = disp;
     $('#timer-start-btn').textContent = running ? 'Pause' : 'Start';
-  }
-
-  function updateTorchButton() {
-    const on = Tasks.isTorchOn();
-    const btn = $('#torch-toggle-btn');
-    if (btn) {
-      btn.textContent = on ? 'Torch: ON' : 'Torch: OFF';
-      btn.classList.toggle('active', on);
-    }
   }
 
   function renderTasks() {
     const list = Store.listTasks();
-    const box = $('#quick-task-list');
-    box.innerHTML = list.map(t => `
-      <div class="task-item ${t.done ? 'done' : ''}">
-        <input type="checkbox" class="task-check" data-task-toggle="${t.id}" ${t.done ? 'checked' : ''} />
-        <span>${escapeHtml(t.text)}</span>
-        <button type="button" class="task-del" data-task-del="${t.id}" aria-label="Delete task">&times;</button>
-      </div>
-    `).join('');
-
-    $$('[data-task-toggle]').forEach(el => el.addEventListener('change', () => {
-      Store.toggleTask(el.dataset.taskToggle);
-      renderTasks();
-    }));
-    $$('[data-task-del]').forEach(el => el.addEventListener('click', () => {
-      Store.deleteTask(el.dataset.taskDel);
-      renderTasks();
-    }));
-  }
-
-  function renderCommandLog() {
-    const el = $('#exec-log');
-    if (!el) return;
-    if (!Tasks.logs.length) {
-      el.innerHTML = `<div class="exec-log-line"><span class="exec-log-time">--:--</span><span class="exec-log-msg">Command Core idle. Android device pe real intents trigger hote hain; web preview simulate karta hai.</span></div>`;
+    const box = $('#task-list');
+    if (!list.length) {
+      box.innerHTML = `<div style="color:var(--text-secondary);font-size:15px;">No tasks yet. Add your first note above or tell RUAK.</div>`;
       return;
     }
-    el.innerHTML = Tasks.logs.map(l => `
-      <div class="exec-log-line">
-        <span class="exec-log-time">${escapeHtml(l.t)}</span>
-        <span class="exec-log-msg">${escapeHtml(l.msg)}</span>
+    box.innerHTML = list.map(t => `
+      <div class="task-item ${t.done ? 'done' : ''}">
+        <input type="checkbox" class="task-check" data-t-toggle="${t.id}" ${t.done ? 'checked' : ''} />
+        <span style="flex:1">${esc(t.text)}</span>
+        <button type="button" data-t-del="${t.id}" style="color:var(--text-secondary);font-size:18px">&times;</button>
       </div>
     `).join('');
-  }
-
-  function bindCommandCore() {
-    // Battery telemetry
-    Tasks.initBatteryTelemetry((bat) => {
-      $('#tele-battery').textContent = `${bat.level}%`;
-      $('#tele-charging').textContent = bat.charging ? 'CHARGING' : 'DISCHARGING';
-      $('#top-bat').textContent = `${bat.level}%`;
-    });
-
-    // 1. Timer & Alarm
-    $('#timer-readout').textContent = Tasks.formatDuration(Tasks.getTimerState().remaining);
-    $$('[data-timer-preset]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        Tasks.setTimer(parseInt(btn.dataset.timerPreset, 10), updateTimerUi);
-        renderCommandLog();
-      });
-    });
-    $('#timer-start-btn').addEventListener('click', () => {
-      if (Tasks.getTimerState().running) {
-        Tasks.stopTimer();
-        updateTimerUi(Tasks.formatDuration(Tasks.getTimerState().remaining), false);
-        Tasks.pushLog('FOCUS TIMER PAUSED');
-      } else {
-        Tasks.startTimer(updateTimerUi, () => {
-          showToast('FOCUS TIMER COMPLETE');
-          speakOut('Focus session complete.');
-        });
-      }
-      renderCommandLog();
-    });
-    $('#timer-reset-btn').addEventListener('click', () => {
-      Tasks.setTimer(25 * 60, updateTimerUi);
-      renderCommandLog();
-    });
-    $('#alarm-set-btn').addEventListener('click', () => {
-      const val = $('#alarm-time-input').value || '07:00';
-      Tasks.pushLog(`ALARM INTENT -> ${val} (AlarmClock.ACTION_SET_ALARM)`);
-      renderCommandLog();
-      showToast(`Alarm simulated for ${val}`);
-    });
-
-    // 2. Direct Call / Dialer
-    $('#dial-btn').addEventListener('click', () => {
-      const num = $('#dial-input').value.trim();
-      if (!num) return showToast('Enter phone number or contact');
-      Tasks.pushLog(`DIALER INTENT -> tel:${num}`);
-      renderCommandLog();
-      window.location.href = `tel:${encodeURIComponent(num)}`;
-      showToast(`Dialer intent: ${num}`);
-    });
-
-    // 3. Torch
-    $('#torch-toggle-btn').addEventListener('click', () => {
-      Tasks.toggleTorch();
-      updateTorchButton();
-      renderCommandLog();
-    });
-    $('#torch-off-btn').addEventListener('click', () => {
-      Tasks.toggleTorch(false);
-      updateTorchButton();
-      renderCommandLog();
-    });
-
-    // 4. App Launcher Grid
-    const appGrid = $('#app-launch-grid');
-    appGrid.innerHTML = Tasks.getAppIntentMap().map(a => `
-      <button type="button" class="app-tile" data-launch-pkg="${a.pkg}" data-launch-name="${a.label}" data-launch-url="${a.url || ''}">
-        ${escapeHtml(a.label)}
-      </button>
-    `).join('');
-    $$('[data-launch-pkg]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const name = btn.dataset.launchName;
-        const pkg = btn.dataset.launchPkg;
-        Tasks.pushLog(`LAUNCH -> ${name} (${pkg})`);
-        renderCommandLog();
-        showToast(`${name} intent simulated`);
-      });
-    });
-
-    // 5. Quick Notes / Checklist
-    renderTasks();
-    const addTaskAction = () => {
-      const inp = $('#new-task-input');
-      const v = inp.value.trim();
-      if (!v) return;
-      Store.addTask(v);
-      inp.value = '';
-      renderTasks();
-      Tasks.pushLog(`NOTE ADDED -> "${v}"`);
-      renderCommandLog();
-    };
-    $('#add-task-btn').addEventListener('click', addTaskAction);
-    $('#new-task-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') addTaskAction(); });
-
-    // 6. System Volume & Shortcuts
-    const volSlider = $('#sys-volume-slider');
-    volSlider.value = Tasks.getVolume();
-    $('#tele-volume').textContent = `${Tasks.getVolume()}%`;
-    volSlider.addEventListener('input', () => {
-      const v = Tasks.setVolume(volSlider.value);
-      $('#tele-volume').textContent = `${v}%`;
-      renderCommandLog();
-    });
-    $$('[data-sys-panel]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        Tasks.pushLog(`SETTINGS PANEL -> ${btn.dataset.sysPanel}`);
-        renderCommandLog();
-        showToast(`Android shortcut: ${btn.dataset.sysPanel}`);
-      });
-    });
-
-    // 7. Quick Web Search
-    const runSearch = () => {
-      const q = $('#web-search-input').value.trim();
-      if (!q) return;
-      const target = /^https?:\/\//i.test(q) ? q : `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-      Tasks.pushLog(`ACTION_VIEW -> ${q}`);
-      renderCommandLog();
-      window.open(target, '_blank', 'noopener,noreferrer');
-    };
-    $('#web-search-btn').addEventListener('click', runSearch);
-    $('#web-search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
-
-    // 8. WhatsApp / SMS Draft
-    $('#wa-draft-btn').addEventListener('click', () => {
-      const num = $('#draft-phone').value.replace(/[^\d]/g, '');
-      const msg = $('#draft-message').value.trim();
-      if (!msg) return showToast('Message draft khali hai');
-      const url = `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
-      Tasks.pushLog(`WHATSAPP DRAFT -> ${num || 'contact picker'}`);
-      renderCommandLog();
-      window.open(url, '_blank', 'noopener,noreferrer');
-    });
-    $('#sms-draft-btn').addEventListener('click', () => {
-      const num = $('#draft-phone').value.trim();
-      const msg = $('#draft-message').value.trim();
-      if (!msg) return showToast('Message draft khali hai');
-      Tasks.pushLog(`SMS DRAFT -> smsto:${num}`);
-      renderCommandLog();
-      window.location.href = `sms:${encodeURIComponent(num)}?body=${encodeURIComponent(msg)}`;
-    });
-
-    renderCommandLog();
-  }
-
-  /* ========================================================================
-     SCREEN 5 — MEMORY VAULT CRUD
-     ======================================================================== */
-  function renderMemoryCategories() {
-    const bar = $('#vault-cat-bar');
-    const cats = ['ALL', ...MEMORY_CATEGORIES];
-    bar.innerHTML = cats.map(c => `
-      <button type="button" class="option-pill ${selectedCategory === c ? 'active' : ''}" data-vault-cat="${escapeHtml(c)}">
-        ${escapeHtml(c)}
-      </button>
-    `).join('');
-    $$('[data-vault-cat]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        selectedCategory = btn.dataset.vaultCat;
-        renderMemoryCategories();
-        renderMemories();
-      });
-    });
+    $$('[data-t-toggle]').forEach(el => el.addEventListener('change', () => { Store.toggleTask(el.dataset.tToggle); renderTasks(); }));
+    $$('[data-t-del]').forEach(el => el.addEventListener('click', () => { Store.deleteTask(el.dataset.tDel); renderTasks(); }));
   }
 
   function renderMemories() {
     const q = ($('#vault-search').value || '').trim().toLowerCase();
-    let list = Store.listMemories();
-    if (selectedCategory !== 'ALL') {
-      list = list.filter(m => m.category === selectedCategory);
-    }
-    if (q) {
-      list = list.filter(m =>
-        m.title.toLowerCase().includes(q) ||
-        m.content.toLowerCase().includes(q) ||
-        m.category.toLowerCase().includes(q)
-      );
-    }
-
-    const total = Store.listMemories().length;
-    $('#vault-count').textContent = `${list.length} / ${total} RECORDS`;
-
-    const grid = $('#vault-grid');
+    const all = Store.listMemories();
+    const list = all.filter(m =>
+      (selectedVaultCat === 'All' || m.category === selectedVaultCat) &&
+      (!q || m.title.toLowerCase().includes(q) || m.content.toLowerCase().includes(q) || m.category.toLowerCase().includes(q))
+    );
+    $('#vault-count').textContent = all.length;
+    const grid = $('#vault-list');
     if (!list.length) {
-      grid.innerHTML = `<div class="glass-panel" style="padding:24px;border-radius:16px;text-align:center;color:var(--text-muted);grid-column:1/-1;">Koi memory record match nahi hua.</div>`;
+      grid.innerHTML = `
+        <div class="ceramic-panel empty-box">
+          <div>${all.length ? 'No matching memories found.' : 'No memories saved yet.'}</div>
+          <button type="button" class="ruak-btn" id="vault-empty-add">+ Add Memory</button>
+        </div>
+      `;
+      const btn = $('#vault-empty-add');
+      if (btn) btn.addEventListener('click', () => openMemModal(null));
       return;
     }
-
-    grid.innerHTML = list.map(m => {
-      const dateStr = (m.updated_at || '').slice(0, 10);
-      return `
-        <article class="glass-panel memory-card ${m.is_pinned ? 'pinned' : ''}">
-          <div class="memory-head">
-            <div>
-              <div class="memory-cat">${escapeHtml(m.category)} ${m.is_pinned ? '• PINNED' : ''}</div>
-              <h3 class="memory-title">${escapeHtml(m.title)}</h3>
-            </div>
+    grid.innerHTML = list.map(m => `
+      <article class="ceramic-panel memory-card ${m.is_pinned ? 'pinned' : ''}">
+        <div class="page-eyebrow">${esc(m.category)}${m.is_pinned ? ' · Pinned' : ''}</div>
+        <div style="font-family:var(--font-display);font-size:16px;font-weight:600">${esc(m.title)}</div>
+        <div style="font-size:15px;color:var(--text-secondary)">${esc(m.content)}</div>
+        <div class="memory-foot">
+          <span>${esc((m.updated_at || '').slice(0, 10))}</span>
+          <div class="row-gap">
+            <button type="button" class="pill-btn ${m.is_pinned ? 'active' : ''}" data-m-pin="${m.id}">${m.is_pinned ? 'Unpin' : 'Pin'}</button>
+            <button type="button" class="pill-btn" data-m-edit="${m.id}">Edit</button>
+            <button type="button" class="pill-btn" data-m-del="${m.id}">Delete</button>
           </div>
-          <p class="memory-content">${escapeHtml(m.content)}</p>
-          <div class="memory-foot">
-            <span>LOCAL • ${dateStr}</span>
-            <div class="memory-actions">
-              <button type="button" class="mini-action ${m.is_pinned ? 'active' : ''}" data-mem-pin="${m.id}">${m.is_pinned ? 'Unpin' : 'Pin'}</button>
-              <button type="button" class="mini-action" data-mem-edit="${m.id}">Edit</button>
-              <button type="button" class="mini-action del" data-mem-del="${m.id}">Del</button>
-            </div>
-          </div>
-        </article>
-      `;
-    }).join('');
-
-    $$('[data-mem-pin]').forEach(b => b.addEventListener('click', () => {
-      Store.togglePinMemory(b.dataset.memPin);
-      renderMemories();
+        </div>
+      </article>
+    `).join('');
+    $$('[data-m-pin]').forEach(b => b.addEventListener('click', () => { Store.togglePinMemory(b.dataset.mPin); renderMemories(); }));
+    $$('[data-m-edit]').forEach(b => b.addEventListener('click', () => {
+      const m = all.find(x => x.id === b.dataset.mEdit); if (m) openMemModal(m);
     }));
-    $$('[data-mem-edit]').forEach(b => b.addEventListener('click', () => {
-      const rec = Store.listMemories().find(m => m.id === b.dataset.memEdit);
-      if (rec) openMemoryModal(rec);
-    }));
-    $$('[data-mem-del]').forEach(b => b.addEventListener('click', () => {
-      Store.deleteMemory(b.dataset.memDel);
-      renderMemories();
-      showToast('Memory deleted');
-    }));
+    $$('[data-m-del]').forEach(b => b.addEventListener('click', () => { Store.deleteMemory(b.dataset.mDel); renderMemories(); showToast('Memory deleted'); }));
   }
 
-  function openMemoryModal(record = null) {
-    editingMemoryId = record ? record.id : null;
-    $('#mem-modal-title').textContent = record ? 'EDIT MEMORY' : 'NEW MEMORY';
-    $('#mem-title-input').value = record ? record.title : '';
-    $('#mem-content-input').value = record ? record.content : '';
-    $('#mem-cat-select').value = record ? record.category : MEMORY_CATEGORIES[0];
-    $('#mem-pin-check').checked = record ? Boolean(record.is_pinned) : false;
+  function openMemModal(rec) {
+    editingMemId = rec ? rec.id : null;
+    $('#mem-modal-title').textContent = rec ? 'Edit Memory' : 'New Memory';
+    $('#mem-cat').value = rec ? rec.category : MEMORY_CATEGORIES[0];
+    $('#mem-title').value = rec ? rec.title : '';
+    $('#mem-content').value = rec ? rec.content : '';
+    $('#mem-pin').checked = rec ? Boolean(rec.is_pinned) : false;
     $('#memory-modal').classList.add('open');
-    setTimeout(() => $('#mem-title-input').focus(), 80);
   }
 
-  function closeMemoryModal() {
-    $('#memory-modal').classList.remove('open');
-    editingMemoryId = null;
+  function renderModuleRoute(routeId) {
+    const meta = ROUTES.find(r => r.id === routeId) || ROUTES[0];
+    $('#module-eyebrow').textContent = meta.category;
+    $('#module-title').textContent = meta.label;
+    const body = $('#module-body');
+
+    if (routeId === 'ai_setup') {
+      const hasKey = Boolean(Store.getApiKey());
+      body.innerHTML = `
+        <div class="ceramic-panel panel-pad">
+          <div style="font-size:15px;color:${hasKey ? 'var(--text-primary)' : 'var(--warning)'}">
+            ${hasKey ? 'Gemini API key is saved in this browser.' : 'No API key configured. Add your Gemini key below to enable cloud responses.'}
+          </div>
+          <input id="mod-api-key" type="password" class="ruak-input" placeholder="${hasKey ? 'Key saved — enter a new key to replace' : 'Paste API key'}" />
+          <input id="mod-model" type="text" class="ruak-input" value="${esc(settings.geminiModel)}" placeholder="gemini-2.5-flash" />
+          <div class="row-gap">
+            <button type="button" class="ruak-btn" id="mod-save-key" style="flex:1">Save Key</button>
+            <button type="button" class="ruak-btn secondary" id="mod-clear-key">Clear</button>
+          </div>
+        </div>
+      `;
+      $('#mod-save-key').addEventListener('click', () => {
+        const k = $('#mod-api-key').value.trim();
+        if (k) Store.setApiKey(k);
+        settings = Store.saveSettings({ geminiModel: $('#mod-model').value.trim() || 'gemini-2.5-flash' });
+        updateStatusCapsule();
+        renderModuleRoute('ai_setup');
+        showToast(Store.getApiKey() ? 'API key saved' : 'Key required for cloud AI');
+      });
+      $('#mod-clear-key').addEventListener('click', () => {
+        Store.setApiKey('');
+        updateStatusCapsule();
+        renderModuleRoute('ai_setup');
+        showToast('API key removed');
+      });
+    } else if (routeId === 'history') {
+      body.innerHTML = chatHistory.length
+        ? `<button type="button" class="ruak-btn secondary" id="mod-clear-hist">Clear History</button>` +
+          [...chatHistory].reverse().map(m => `<div class="ceramic-tile panel-pad"><div class="page-eyebrow">${m.role === 'user' ? 'You' : 'RUAK'} · ${esc(m.ts)}</div><div>${esc(m.text)}</div></div>`).join('')
+        : `<div class="ceramic-panel empty-box">No conversations yet.</div>`;
+      const clr = $('#mod-clear-hist');
+      if (clr) clr.addEventListener('click', () => { chatHistory = []; Store.clearChat(); updateReplySlot(); renderChat(); renderModuleRoute('history'); showToast('History cleared'); });
+    } else if (routeId === 'preferences' || routeId === 'overlay') {
+      body.innerHTML = `
+        <div class="ceramic-panel panel-pad">
+          <div style="display:flex;justify-content:space-between;align-items:center"><span>Hands-Free Voice Call</span><button type="button" class="pill-btn ${settings.autoTalk ? 'active' : ''}" id="mod-toggle-auto">${settings.autoTalk ? 'ON' : 'OFF'}</button></div>
+          <button type="button" class="ruak-btn secondary" id="mod-replay-splash">Replay Intro Sequence</button>
+        </div>
+      `;
+      $('#mod-toggle-auto').addEventListener('click', () => { toggleAutoTalk(); renderModuleRoute(routeId); });
+      $('#mod-replay-splash').addEventListener('click', () => startSplash());
+    } else if (routeId === 'permissions') {
+      body.innerHTML = `
+        <div class="ceramic-panel panel-pad">
+          <div class="task-item"><span style="flex:1">Microphone</span><span class="page-eyebrow">${navigator.mediaDevices ? 'SUPPORTED' : 'UNAVAILABLE'}</span></div>
+          <div class="task-item"><span style="flex:1">Speech Synthesis</span><span class="page-eyebrow">${window.speechSynthesis ? 'READY' : 'UNAVAILABLE'}</span></div>
+        </div>
+      `;
+    } else {
+      body.innerHTML = `<div class="ceramic-panel empty-box">No routines created yet. Use Tasks to set alarms, timers, and reminders.</div>`;
+    }
   }
 
-  function bindVault() {
-    const catSelect = $('#mem-cat-select');
-    catSelect.innerHTML = MEMORY_CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-    renderMemoryCategories();
-    renderMemories();
-
-    $('#vault-search').addEventListener('input', renderMemories);
-    $('#vault-add-btn').addEventListener('click', () => openMemoryModal(null));
-    $('#mem-cancel-btn').addEventListener('click', closeMemoryModal);
-    $('#memory-modal').addEventListener('click', (e) => {
-      if (e.target === $('#memory-modal')) closeMemoryModal();
-    });
-
-    $('#mem-save-btn').addEventListener('click', () => {
-      const title = $('#mem-title-input').value.trim();
-      const content = $('#mem-content-input').value.trim();
-      const category = $('#mem-cat-select').value;
-      const is_pinned = $('#mem-pin-check').checked;
-      if (!title || !content) return showToast('Title aur content dono zaroori hain');
-
-      if (editingMemoryId) {
-        Store.updateMemory(editingMemoryId, { title, content, category, is_pinned });
-        showToast('Memory updated');
-      } else {
-        Store.addMemory({ title, content, category, is_pinned });
-        showToast('Memory saved locally');
-      }
-      closeMemoryModal();
-      renderMemories();
-    });
-
-    $('#vault-export-btn').addEventListener('click', () => {
-      const blob = new Blob([Store.exportMemoriesJson()], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `ak-memory-vault-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-      showToast('Vault JSON exported');
-    });
-  }
-
-  /* ========================================================================
-     SCREEN 6 — ARCHITECT DOSSIER
-     ======================================================================== */
   function renderDossier() {
     $('#dossier-name').textContent = ARCHITECT.name;
     $('#dossier-identity').textContent = ARCHITECT.identity;
     $('#dossier-motto').textContent = ARCHITECT.motto;
-
-    $('#builds-grid').innerHTML = ARCHITECT.builds.map((b, i) => `
-      <div class="build-card">
-        <div>
-          <div class="micro-label">NODE 0${i + 1}</div>
-          <div class="build-name" style="margin-top:6px;">${escapeHtml(b.name)}</div>
-          <span class="build-url">${escapeHtml(b.handle)}</span>
-          ${b.quote ? `<div style="font-size:11.5px;color:var(--text-primary);font-style:italic;margin-top:8px;opacity:0.86;">“${escapeHtml(b.quote)}”</div>` : ''}
-          <p class="build-desc">${escapeHtml(b.desc)}</p>
-        </div>
-        ${b.url ? `<a href="${b.url}" target="_blank" rel="noopener noreferrer" class="ak-btn secondary" style="width:100%;font-size:10px;">Open Endpoint ↗</a>` : `<span class="micro-label" style="color:var(--accent);">ACTIVE DEVELOPMENT</span>`}
+    $('#dossier-builds').innerHTML = ARCHITECT.builds.map(b => `
+      <div class="ceramic-tile panel-pad">
+        <div style="font-family:var(--font-display);font-size:16px;font-weight:600">${esc(b.name)}</div>
+        <div class="page-eyebrow">${esc(b.handle)}</div>
+        ${b.quote ? `<div style="font-style:italic">“${esc(b.quote)}”</div>` : ''}
+        <div style="color:var(--text-secondary)">${esc(b.desc)}</div>
+        ${b.url ? `<a class="ruak-btn secondary" href="${b.url}" target="_blank" rel="noopener noreferrer">Open</a>` : `<span class="page-eyebrow">In development</span>`}
       </div>
     `).join('');
   }
 
+  function toggleAutoTalk() {
+    settings = Store.saveSettings({ autoTalk: !settings.autoTalk });
+    $('#tile-voice-call').classList.toggle('active', settings.autoTalk);
+    showToast(settings.autoTalk ? 'Hands-Free enabled' : 'Hands-Free disabled');
+  }
+
   /* ========================================================================
-     60FPS MAIN RENDER LOOP
+     60FPS MAIN LOOP
      ======================================================================== */
   function tick(ts) {
     if (!lastTs) lastTs = ts;
@@ -861,141 +566,135 @@
     lastTs = ts;
     animTime += dt;
 
-    // Smooth voice amplitude envelope
     const synthMod = voiceState === 'speaking'
-      ? (0.35 + Math.abs(Math.sin(animTime * 9.5)) * 0.45 + Math.abs(Math.sin(animTime * 15.2)) * 0.25)
+      ? 0.4 + Math.abs(Math.sin(animTime * 9.5)) * 0.45
       : voiceState === 'listening'
-        ? (0.30 + Math.abs(Math.sin(animTime * 4.2)) * 0.35)
+        ? 0.35 + Math.abs(Math.sin(animTime * 5.2)) * 0.45
         : 0;
-    const target = Math.max(audioTarget * 0.55, synthMod);
-    audioLevel += (target - audioLevel) * Math.min(1, dt * 10);
+    audioLevel += (Math.max(audioTarget * 0.55, synthMod) - audioLevel) * Math.min(1, dt * 10);
 
     const theme = getTheme(settings.themeId);
-
-    // 1. Live animated background
     Bg.render(dt);
 
-    // 2. Hero avatar on HUD
-    if (activeScreen === 'hud') {
-      Av.renderAvatar($('#hud-avatar-canvas'), {
-        avatarId: settings.avatarId,
-        theme,
-        state: voiceState,
-        audioLevel,
-        time: animTime,
-        withRing: true
+    if (activeRoute === 'home') {
+      Av.renderAvatar($('#hero-core-canvas'), { avatarId: settings.avatarId, theme, state: voiceState, audioLevel, time: animTime });
+      Av.renderWaveform($('#waveform-canvas'), { theme, state: voiceState, audioLevel, time: animTime });
+    }
+    if (activeRoute === 'studio' || activeRoute === 'environments' || activeRoute === 'voice_lab') {
+      studioCanvases.forEach((item, i) => {
+        Av.renderAvatar(item.canvas, { avatarId: item.avatarId, theme, state: item.avatarId === settings.avatarId ? voiceState : 'idle', audioLevel: 0, time: animTime + i * 0.4 });
       });
     }
-
-    // 3. Live mini-previews in AK Studio
-    if (activeScreen === 'studio' && studioCanvases.length) {
-      for (let i = 0; i < studioCanvases.length; i++) {
-        const item = studioCanvases[i];
-        Av.renderAvatar(item.canvas, {
-          avatarId: item.avatarId,
-          theme,
-          state: item.avatarId === settings.avatarId ? voiceState : 'idle',
-          audioLevel: item.avatarId === settings.avatarId ? audioLevel : 0,
-          time: animTime + i * 0.45,
-          withRing: false
-        });
-      }
-    }
-
     requestAnimationFrame(tick);
   }
 
-  /* ========================================================================
-     CLOCK & EVENT WIRING
-     ======================================================================== */
-  function startClock() {
-    const update = () => {
-      const now = new Date();
-      $('#top-clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    };
-    update();
-    setInterval(update, 10000);
-  }
-
   function init() {
-    injectLogos();
     Bg.init($('#bg-canvas'));
     Bg.setIntensity(settings.bgIntensity);
     applyTheme(settings.themeId);
-    applyMode(settings.modeId, false);
-    updateAvatarCaption();
-    renderChat();
-    renderEngineBadge();
-    renderAvatarGrid();
-    renderThemeGrid();
-    bindStudioControls();
-    bindCommandCore();
-    bindVault();
+    renderModeDial();
+    renderDrawer();
+    renderAvatars();
+    renderThemes();
+    renderTasks();
     renderDossier();
-    startClock();
-    runBootSequence();
+    updateReplySlot();
+    updateStatusCapsule();
+    $('#tile-voice-call').classList.toggle('active', Boolean(settings.autoTalk));
 
-    // Topbar brand -> Architect Dossier
-    $('#brand-btn').addEventListener('click', () => navigate('dossier'));
+    // Memory categories
+    $('#vault-cat-bar').innerHTML = ['All', ...MEMORY_CATEGORIES].map(c => `<button type="button" class="pill-btn ${c === 'All' ? 'active' : ''}" data-vcat="${esc(c)}">${esc(c)}</button>`).join('');
+    $('#mem-cat').innerHTML = MEMORY_CATEGORIES.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    $$('[data-vcat]').forEach(b => b.addEventListener('click', () => {
+      selectedVaultCat = b.dataset.vcat;
+      $$('[data-vcat]').forEach(x => x.classList.toggle('active', x.dataset.vcat === selectedVaultCat));
+      renderMemories();
+    }));
+    renderMemories();
 
-    // Bottom Dock navigation
-    $$('.dock-item').forEach(btn => {
-      btn.addEventListener('click', () => navigate(btn.dataset.screen));
+    // Splash
+    $('#splash-enter-btn').addEventListener('click', enterFromSplash);
+    $('#drawer-replay-btn').addEventListener('click', () => { openDrawer(false); startSplash(); });
+    startSplash();
+
+    // Top Header + Status Badge
+    $('#open-drawer-btn').addEventListener('click', () => openDrawer(true));
+    $('#drawer-backdrop').addEventListener('click', () => openDrawer(false));
+    $('#status-capsule').addEventListener('click', () => {
+      if (!Store.getApiKey()) navigateRoute('ai_setup');
     });
 
-    // Mode Pills
-    $$('.mode-pill').forEach(btn => {
-      btn.addEventListener('click', () => applyMode(btn.dataset.mode, true));
+    // Bottom Dock
+    $$('.dock-item[data-tab]').forEach(b => b.addEventListener('click', () => navigateRoute(b.dataset.tab)));
+    $('#dock-menu-btn').addEventListener('click', () => openDrawer(true));
+
+    // Mode Dial
+    $$('.mode-stop').forEach(b => b.addEventListener('click', () => {
+      settings = Store.saveSettings({ modeId: b.dataset.mode });
+      renderModeDial();
+      showToast(`${b.textContent} mode active`);
+    }));
+
+    // 2x2 Quick Grid
+    $('#tile-voice-call').addEventListener('click', toggleAutoTalk);
+    $('#tile-quick-task').addEventListener('click', () => navigateRoute('tasks'));
+    $('#tile-memory').addEventListener('click', () => navigateRoute('vault'));
+    $('#tile-morph').addEventListener('click', () => navigateRoute('studio'));
+
+    // Voice Console + Chat Sheet
+    $('#mic-btn').addEventListener('click', handleMicTap);
+    $('#console-chat-btn').addEventListener('click', () => openChatSheet(true));
+    $('#reply-slot').addEventListener('click', () => openChatSheet(true));
+    $('#chat-close-btn').addEventListener('click', () => openChatSheet(false));
+    $('#chat-sheet-backdrop').addEventListener('click', () => openChatSheet(false));
+    const send = () => { const v = $('#chat-input').value.trim(); if (!v) return; $('#chat-input').value = ''; handleUserMessage(v); };
+    $('#chat-send-btn').addEventListener('click', send);
+    $('#chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+
+    // Studio Controls
+    const spd = $('#voice-speed'), pit = $('#voice-pitch'), bi = $('#bg-intensity');
+    spd.value = settings.voiceSpeed; pit.value = settings.voicePitch; bi.value = Math.round(settings.bgIntensity * 100);
+    $('#voice-speed-val').textContent = `${Number(settings.voiceSpeed).toFixed(2)}x`;
+    $('#voice-pitch-val').textContent = Number(settings.voicePitch).toFixed(2);
+    $('#bg-intensity-val').textContent = `${Math.round(settings.bgIntensity * 100)}%`;
+    spd.addEventListener('input', () => { settings = Store.saveSettings({ voiceSpeed: parseFloat(spd.value) }); $('#voice-speed-val').textContent = `${Number(settings.voiceSpeed).toFixed(2)}x`; });
+    pit.addEventListener('input', () => { settings = Store.saveSettings({ voicePitch: parseFloat(pit.value) }); $('#voice-pitch-val').textContent = Number(settings.voicePitch).toFixed(2); });
+    bi.addEventListener('input', () => { const p = parseInt(bi.value, 10); settings = Store.saveSettings({ bgIntensity: p / 100 }); Bg.setIntensity(p / 100); $('#bg-intensity-val').textContent = `${p}%`; });
+    $$('[data-tone]').forEach(b => { b.classList.toggle('active', b.dataset.tone === settings.voiceTone); b.addEventListener('click', () => { settings = Store.saveSettings({ voiceTone: b.dataset.tone }); $$('[data-tone]').forEach(x => x.classList.toggle('active', x.dataset.tone === settings.voiceTone)); }); });
+    $('#test-voice-btn').addEventListener('click', () => speakOut('Voice calibrated. Tone aur speed set hain.'));
+
+    // Tasks Controls
+    $$('[data-preset]').forEach(b => b.addEventListener('click', () => Tasks.setTimer(parseInt(b.dataset.preset, 10), updateTimerUi)));
+    $('#timer-start-btn').addEventListener('click', () => {
+      if (Tasks.getTimerState().running) { Tasks.stopTimer(); updateTimerUi(Tasks.formatDuration(Tasks.getTimerState().remaining), false); }
+      else Tasks.startTimer(updateTimerUi, () => showToast('Timer complete'));
+    });
+    $('#timer-reset-btn').addEventListener('click', () => Tasks.setTimer(25 * 60, updateTimerUi));
+    $('#torch-btn').addEventListener('click', () => { const on = Tasks.toggleTorch(); $('#torch-btn').textContent = on ? 'Turn Off' : 'Turn On'; });
+    $('#torch-off-btn').addEventListener('click', () => { Tasks.toggleTorch(false); $('#torch-btn').textContent = 'Turn On'; });
+    $('#app-grid').innerHTML = Tasks.getApps().map(a => `<button type="button" class="pill-btn" data-app="${esc(a)}">${esc(a)}</button>`).join('');
+    $$('[data-app]').forEach(b => b.addEventListener('click', () => showToast(`Opened ${b.dataset.app}`)));
+    const addT = () => { const v = $('#new-task-input').value.trim(); if (!v) return; Store.addTask(v); $('#new-task-input').value = ''; renderTasks(); };
+    $('#add-task-btn').addEventListener('click', addT);
+    $('#new-task-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') addT(); });
+
+    // Vault Modal
+    $('#vault-search').addEventListener('input', renderMemories);
+    $('#vault-add-btn').addEventListener('click', () => openMemModal(null));
+    $('#mem-cancel').addEventListener('click', () => $('#memory-modal').classList.remove('open'));
+    $('#mem-save').addEventListener('click', () => {
+      const title = $('#mem-title').value.trim(), content = $('#mem-content').value.trim();
+      if (!title || !content) return showToast('Enter both title and details');
+      const payload = { category: $('#mem-cat').value, title, content, is_pinned: $('#mem-pin').checked };
+      if (editingMemId) Store.updateMemory(editingMemId, payload);
+      else Store.addMemory(payload);
+      $('#memory-modal').classList.remove('open');
+      renderMemories();
+      showToast(editingMemId ? 'Memory updated' : 'Memory saved');
     });
 
-    // Auto-Talk toggle
-    const autoBtn = $('#auto-talk-btn');
-    autoBtn.classList.toggle('active', Boolean(settings.autoTalk));
-    autoBtn.addEventListener('click', () => {
-      settings = Store.saveSettings({ autoTalk: !settings.autoTalk });
-      autoBtn.classList.toggle('active', settings.autoTalk);
-      showToast(settings.autoTalk ? 'Hands-Free Auto-Talk ON' : 'Hands-Free Auto-Talk OFF');
-    });
-
-    // Mic Core Button
-    $('#mic-btn').addEventListener('click', triggerMic);
-
-    // Chat Drawer Toggle & Input
-    $('#drawer-toggle-btn').addEventListener('click', () => toggleDrawer());
-    $('#drawer-close-btn').addEventListener('click', () => toggleDrawer(false));
-
-    const sendChat = () => {
-      const inp = $('#chat-input');
-      const v = inp.value.trim();
-      if (!v) return;
-      inp.value = '';
-      handleUserMessage(v);
-    };
-    $('#chat-send-btn').addEventListener('click', sendChat);
-    $('#chat-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        sendChat();
-      }
-    });
-
-    // Quick Chat Chips
-    $$('[data-chip]').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const val = chip.dataset.chip;
-        if (val.endsWith(': ')) {
-          const inp = $('#chat-input');
-          inp.value = val;
-          inp.focus();
-        } else {
-          handleUserMessage(val);
-        }
-      });
-    });
-
-    // Initial HUD greeting
-    const lastAk = [...chatHistory].reverse().find(m => m.role === 'ak');
-    if (lastAk) updateHudLine(lastAk.text);
+    // Module back
+    $('#module-home-btn').addEventListener('click', () => navigateRoute('home'));
 
     requestAnimationFrame(tick);
   }

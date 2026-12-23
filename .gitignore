@@ -18,6 +18,7 @@ app/build/
 # Keystores & Signing Secrets
 *.keystore
 *.jks
+!app/ruak-dev.jks
 keystore.properties
 
 # Environment & Local Secrets
