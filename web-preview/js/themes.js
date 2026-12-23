@@ -1,116 +1,150 @@
 /**
- * RUAK Chrono-Architect Registry — Themes, Avatars, Modes, Routes & Verified Architect Profile
+ * RUAK Chrono-Architect Registry (Part 2) — Exact 1:1 parity with Android AkModels.kt
  */
 window.RUAKConfig = (function () {
   const THEMES = [
     {
-      id: 'chrono_gold',
-      name: 'Chrono Gold',
-      desc: 'Obsidian canvas, tungsten gold and titanium',
+      id: 'chrono_obsidian',
+      name: 'Chrono Obsidian',
+      desc: 'Crushed obsidian black with brushed tungsten gold and subtle overhead studio depth.',
       bgStyle: 'chrono',
+      bgVoid: '#05070a',
+      ambient: '#0b0f17',
+      surface: '#11161f',
       primary: '#e2b46e',
       primaryRgb: [226, 180, 110],
       secondary: '#63d2ff',
-      secondaryRgb: [99, 210, 255],
-      ambient: '#0b0f17',
-      swatch: 'linear-gradient(135deg, #05070a 0%, #1c2432 55%, #e2b46e 100%)'
-    },
-    {
-      id: 'obsidian_noir',
-      name: 'Obsidian Noir',
-      desc: 'Matte obsidian depth with silver-bronze light',
-      bgStyle: 'noir',
-      primary: '#cbb082',
-      primaryRgb: [203, 176, 130],
-      secondary: '#8fb2d1',
-      secondaryRgb: [143, 178, 209],
-      ambient: '#0d1118',
-      swatch: 'linear-gradient(135deg, #05070a 0%, #2b3544 55%, #cbb082 100%)'
+      secondaryRgb: [99, 210, 255]
     },
     {
       id: 'cipher_grid',
       name: 'Cipher Grid',
-      desc: 'Holographic horizon grid and depth streams',
+      desc: 'Deep dark sci-fi perspective hologram floor with subtle cascading encrypted data traces and cold teal accents.',
       bgStyle: 'cipher',
+      bgVoid: '#030707',
+      ambient: '#071314',
+      surface: '#0d1b1c',
       primary: '#39e8cc',
       primaryRgb: [57, 232, 204],
       secondary: '#63d2ff',
-      secondaryRgb: [99, 210, 255],
-      ambient: '#071314',
-      swatch: 'linear-gradient(135deg, #030707 0%, #0f3a3a 55%, #39e8cc 100%)'
+      secondaryRgb: [99, 210, 255]
     },
     {
-      id: 'void_cyan',
-      name: 'Void Cyan',
-      desc: 'Pure OLED black, ice cyan and deep violet',
+      id: 'event_horizon',
+      name: 'Event Horizon',
+      desc: 'Pure deep space void with cold silver-white light arcs and deep ultraviolet accents.',
       bgStyle: 'void',
-      primary: '#5fe1ff',
-      primaryRgb: [95, 225, 255],
-      secondary: '#8b7cff',
-      secondaryRgb: [139, 124, 255],
-      ambient: '#070c14',
-      swatch: 'linear-gradient(135deg, #000000 0%, #18324a 55%, #5fe1ff 100%)'
+      bgVoid: '#010104',
+      ambient: '#080814',
+      surface: '#101120',
+      primary: '#d6e0f0',
+      primaryRgb: [214, 224, 240],
+      secondary: '#7d74ff',
+      secondaryRgb: [125, 116, 255]
     },
     {
-      id: 'twilight_slate',
-      name: 'Twilight Slate',
-      desc: 'Midnight indigo haze and muted violet',
+      id: 'solar_bronze',
+      name: 'Solar Bronze',
+      desc: 'Warm matte charcoal with weathered antique bronze highlights and ambient ember glow.',
       bgStyle: 'ambient',
-      primary: '#a79bff',
-      primaryRgb: [167, 155, 255],
-      secondary: '#63d2ff',
-      secondaryRgb: [99, 210, 255],
-      ambient: '#0d0b18',
-      swatch: 'linear-gradient(135deg, #05070a 0%, #2a2448 55%, #a79bff 100%)'
+      bgVoid: '#060402',
+      ambient: '#120c07',
+      surface: '#19120b',
+      primary: '#dc9c5b',
+      primaryRgb: [220, 156, 91],
+      secondary: '#f0c68a',
+      secondaryRgb: [240, 198, 138]
     },
     {
       id: 'crimson_stealth',
       name: 'Crimson Stealth',
-      desc: 'Obsidian slate with muted crimson horizon',
+      desc: 'Forged carbon obsidian with sharp tactical crimson-amber highlights.',
       bgStyle: 'noir',
+      bgVoid: '#050304',
+      ambient: '#12090c',
+      surface: '#191014',
       primary: '#d9646a',
       primaryRgb: [217, 100, 106],
       secondary: '#e2b46e',
-      secondaryRgb: [226, 180, 110],
-      ambient: '#12090c',
-      swatch: 'linear-gradient(135deg, #05070a 0%, #4b1e26 55%, #d9646a 100%)'
+      secondaryRgb: [226, 180, 110]
     },
     {
-      id: 'titanium',
-      name: 'Titanium',
-      desc: 'Dark graphite sweep and cold silver light',
-      bgStyle: 'sweep',
-      primary: '#c8d6e8',
-      primaryRgb: [200, 214, 232],
-      secondary: '#63d2ff',
-      secondaryRgb: [99, 210, 255],
-      ambient: '#0e1219',
-      swatch: 'linear-gradient(135deg, #05070a 0%, #374355 55%, #c8d6e8 100%)'
-    },
-    {
-      id: 'amber_dusk',
-      name: 'Amber Dusk',
-      desc: 'Deep charcoal glow with calm warm amber',
+      id: 'twilight_slate',
+      name: 'Twilight Slate',
+      desc: 'Midnight indigo depth with soft muted violet ambient refraction.',
       bgStyle: 'ambient',
-      primary: '#ffb547',
-      primaryRgb: [255, 181, 71],
-      secondary: '#e2b46e',
-      secondaryRgb: [226, 180, 110],
-      ambient: '#120d08',
-      swatch: 'linear-gradient(135deg, #05070a 0%, #543714 55%, #ffb547 100%)'
+      bgVoid: '#040308',
+      ambient: '#0d0b18',
+      surface: '#141122',
+      primary: '#a79bff',
+      primaryRgb: [167, 155, 255],
+      secondary: '#63d2ff',
+      secondaryRgb: [99, 210, 255]
+    },
+    {
+      id: 'titanium_mist',
+      name: 'Titanium Mist',
+      desc: 'Brushed dark steel atmosphere with crisp platinum-silver edges.',
+      bgStyle: 'sweep',
+      bgVoid: '#05070a',
+      ambient: '#0e131b',
+      surface: '#141a24',
+      primary: '#cbd8e8',
+      primaryRgb: [203, 216, 232],
+      secondary: '#8fb2d1',
+      secondaryRgb: [143, 178, 209]
+    },
+    {
+      id: 'void_cyan',
+      name: 'Void Cyan',
+      desc: 'Pure pitch obsidian with electric ice-cyan and sapphire geometry.',
+      bgStyle: 'void',
+      bgVoid: '#000000',
+      ambient: '#070c14',
+      surface: '#0c1420',
+      primary: '#5fe1ff',
+      primaryRgb: [95, 225, 255],
+      secondary: '#5c8cff',
+      secondaryRgb: [92, 140, 255]
     }
   ];
 
   const AVATARS = [
-    { id: 'astrolabe', name: 'Kinetic Astrolabe' },
-    { id: 'resonator', name: 'Resonator' },
-    { id: 'bat', name: 'Bat' },
-    { id: 'hologram', name: 'Hologram' },
-    { id: 'orb', name: 'Orb' },
-    { id: 'prism', name: 'Prism' },
-    { id: 'pod', name: 'Pod' },
-    { id: 'singularity', name: 'Singularity' },
-    { id: 'helix', name: 'Helix' }
+    {
+      id: 'astrolabe',
+      name: 'Kinetic Astrolabe',
+      summary: 'Counter-rotating titanium and tungsten-gold gyro rings around a breathing nucleus.'
+    },
+    {
+      id: 'ferrofluid',
+      name: 'Obsidian Ferrofluid',
+      summary: 'Liquid-metal magnetic sphere with organic ripples and molten-gold inner veins.'
+    },
+    {
+      id: 'event_horizon',
+      name: 'Event Horizon',
+      summary: 'Pitch-black gravitational singularity bending silver and deep indigo light arcs.'
+    },
+    {
+      id: 'aether_monolith',
+      name: 'Aether Monolith',
+      summary: 'Faceted smoked-obsidian crystal sculpture with subtle ice-silver optical caustics.'
+    },
+    {
+      id: 'stealth_core',
+      name: 'Stealth Core',
+      summary: 'Forged-carbon aerodynamic artifact with brushed tungsten plates and amber optics.'
+    },
+    {
+      id: 'cipher_entity',
+      name: 'Cipher Entity',
+      summary: 'Volumetric holographic scan-planes, depth rings, and cold emerald-cyan telemetry.'
+    },
+    {
+      id: 'bat',
+      name: 'Bat',
+      summary: 'Razor-sharp matte-titanium winged mechanical entity with glowing optical accents.'
+    }
   ];
 
   const MODES = [
@@ -119,6 +153,8 @@ window.RUAKConfig = (function () {
     { id: 'night', label: 'NIGHT', tint: 'rgba(0,0,0,0.28)' },
     { id: 'command', label: 'COMMAND', tint: 'rgba(99,210,255,0.025)' }
   ];
+
+  const PAUSE_SENSITIVITIES = ['Fast', 'Balanced', 'Relaxed'];
 
   const ROUTES = [
     { id: 'home', label: 'Home HUD', category: 'COMPANION', tab: 'home' },
@@ -135,6 +171,34 @@ window.RUAKConfig = (function () {
     { id: 'overlay', label: 'Background & Overlay', category: 'SYSTEM', tab: null },
     { id: 'preferences', label: 'Preferences', category: 'SYSTEM', tab: null },
     { id: 'dossier', label: 'Developer Dossier', category: 'SYSTEM', tab: null }
+  ];
+
+  const PERMISSION_GROUPS = [
+    {
+      label: 'Voice & Core',
+      items: [
+        { id: 'microphone', title: 'Microphone', subtitle: 'Voice capture and hands-free talk' },
+        { id: 'notifications', title: 'Notifications', subtitle: 'Background active status and alerts' }
+      ]
+    },
+    {
+      label: 'Device Tasks',
+      items: [
+        { id: 'phone', title: 'Phone & Dialer', subtitle: 'Direct call and dialer access' },
+        { id: 'contacts', title: 'Contacts', subtitle: 'Search saved contacts when dialing' },
+        { id: 'camera', title: 'Camera (Flashlight)', subtitle: 'Hardware torch control' }
+      ]
+    },
+    {
+      label: 'Advanced System Access',
+      items: [
+        { id: 'overlay', title: 'Overlay Over Apps', subtitle: 'Floating summon orb above other apps' },
+        { id: 'batteryUnrestricted', title: 'Battery Optimization Bypass', subtitle: 'Keep voice readiness active reliably' },
+        { id: 'accessibility', title: 'Accessibility Engine', subtitle: 'Quick home, back, shade, and lock actions' },
+        { id: 'notificationAccess', title: 'Notification Access', subtitle: 'Read incoming alert summaries' },
+        { id: 'deviceAdmin', title: 'Device Administrator', subtitle: 'Enables instant voice/tap screen locking and system security controls.' }
+      ]
+    }
   ];
 
   const MEMORY_CATEGORIES = [
@@ -175,7 +239,7 @@ window.RUAKConfig = (function () {
   };
 
   return {
-    THEMES, AVATARS, MODES, ROUTES, MEMORY_CATEGORIES, ARCHITECT,
+    THEMES, AVATARS, MODES, PAUSE_SENSITIVITIES, ROUTES, PERMISSION_GROUPS, MEMORY_CATEGORIES, ARCHITECT,
     getTheme: (id) => THEMES.find(t => t.id === id) || THEMES[0],
     getMode: (id) => MODES.find(m => m.id === id) || MODES[0],
     getAvatar: (id) => AVATARS.find(a => a.id === id) || AVATARS[0]

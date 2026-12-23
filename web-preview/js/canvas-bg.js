@@ -4,7 +4,7 @@
  */
 window.RUAKBackground = (function () {
   let canvas, ctx, width = 0, height = 0, dpr = 1, time = 0;
-  let theme = window.RUAKConfig.getTheme('chrono_gold');
+  let theme = window.RUAKConfig.getTheme('chrono_obsidian');
   let intensity = 0.90;
 
   function rgba(rgb, a) {
@@ -37,14 +37,14 @@ window.RUAKBackground = (function () {
     if (!ctx) return;
     time += dt;
     const k = intensity;
+    const baseVoid = theme.bgVoid || '#05070a';
 
-    // Deep obsidian base + radial overhead vignette spotlight
-    ctx.fillStyle = '#05070a';
+    ctx.fillStyle = baseVoid;
     ctx.fillRect(0, 0, width, height);
 
     const vig = ctx.createRadialGradient(width * 0.5, height * 0.28, 12, width * 0.5, height * 0.34, Math.max(width, height) * 0.78);
     vig.addColorStop(0, theme.ambient);
-    vig.addColorStop(1, '#05070a');
+    vig.addColorStop(1, baseVoid);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, width, height);
 
@@ -62,7 +62,7 @@ window.RUAKBackground = (function () {
       const horizonY = height * 0.64;
       const vpX = width * 0.5;
       const glow = ctx.createRadialGradient(vpX, horizonY, 20, vpX, horizonY, Math.max(width, height) * 0.55);
-      glow.addColorStop(0, rgba(theme.primaryRgb, 0.13 * k));
+      glow.addColorStop(0, rgba(theme.primaryRgb, 0.14 * k));
       glow.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
@@ -90,12 +90,12 @@ window.RUAKBackground = (function () {
       ctx.beginPath();
       ctx.rect(0, horizonY, width, height - horizonY);
       ctx.clip();
-      ctx.strokeStyle = rgba(theme.primaryRgb, 0.26 * k);
+      ctx.strokeStyle = rgba(theme.primaryRgb, 0.28 * k);
       ctx.beginPath();
       ctx.moveTo(0, horizonY);
       ctx.lineTo(width, horizonY);
       ctx.stroke();
-      ctx.strokeStyle = rgba(theme.secondaryRgb, 0.14 * k);
+      ctx.strokeStyle = rgba(theme.secondaryRgb, 0.15 * k);
       for (let i = -12; i <= 12; i++) {
         ctx.beginPath();
         ctx.moveTo(vpX + i * 22, horizonY);
@@ -113,10 +113,20 @@ window.RUAKBackground = (function () {
         ctx.stroke();
       }
       ctx.restore();
+    } else if (theme.bgStyle === 'void') {
+      const mx = width * (0.5 + Math.sin(time * 0.22) * 0.12);
+      const my = height * 0.36;
+      const g = ctx.createRadialGradient(mx, my, 12, mx, my, Math.max(width, height) * 0.56);
+      g.addColorStop(0, rgba(theme.secondaryRgb, 0.12 * k));
+      g.addColorStop(0.55, rgba(theme.primaryRgb, 0.045 * k));
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
     } else if (theme.bgStyle === 'noir') {
       const drift = Math.sin(time * 0.18) * 30;
       const g = ctx.createLinearGradient(width * 0.2 + drift, 0, width * 0.55 + drift, height * 0.88);
       g.addColorStop(0, rgba(theme.secondaryRgb, 0.08 * k));
+      g.addColorStop(0.4, rgba(theme.primaryRgb, 0.05 * k));
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -130,14 +140,15 @@ window.RUAKBackground = (function () {
       const sx = (((time * 0.08) % 1.8) - 0.4) * width;
       const g = ctx.createLinearGradient(sx - width * 0.25, 0, sx + width * 0.25, height);
       g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(0.5, rgba(theme.primaryRgb, 0.07 * k));
+      g.addColorStop(0.5, rgba(theme.primaryRgb, 0.075 * k));
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, width, height);
     } else {
-      const mx = width * (0.32 + Math.sin(time * 0.14) * 0.08);
+      const mx = width * (0.36 + Math.sin(time * 0.14) * 0.09);
       const g = ctx.createRadialGradient(mx, height * 0.32, 20, mx, height * 0.32, Math.max(width, height) * 0.58);
-      g.addColorStop(0, rgba(theme.primaryRgb, 0.08 * k));
+      g.addColorStop(0, rgba(theme.primaryRgb, 0.09 * k));
+      g.addColorStop(0.6, rgba(theme.secondaryRgb, 0.03 * k));
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, width, height);

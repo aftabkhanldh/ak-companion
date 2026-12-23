@@ -9,6 +9,7 @@ import com.aftabkhan.akcompanion.core.ai.CommandParser
 import com.aftabkhan.akcompanion.core.ai.GeminiClient
 import com.aftabkhan.akcompanion.core.ai.ParsedCommand
 import com.aftabkhan.akcompanion.core.data.local.MemoryEntity
+import com.aftabkhan.akcompanion.core.data.local.RoutineEntity
 import com.aftabkhan.akcompanion.core.data.local.TaskNoteEntity
 import com.aftabkhan.akcompanion.core.data.prefs.AkSettingsState
 import com.aftabkhan.akcompanion.core.model.AkRoute
@@ -16,11 +17,17 @@ import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.core.model.AvatarType
 import com.aftabkhan.akcompanion.core.model.ChatMessage
 import com.aftabkhan.akcompanion.core.model.CompanionMode
+import com.aftabkhan.akcompanion.core.model.ContactEntry
 import com.aftabkhan.akcompanion.core.model.DeviceTelemetry
 import com.aftabkhan.akcompanion.core.model.EnvironmentTheme
 import com.aftabkhan.akcompanion.core.model.LaunchableApp
+import com.aftabkhan.akcompanion.core.model.StudioTab
 import com.aftabkhan.akcompanion.core.model.VoiceConfig
 import com.aftabkhan.akcompanion.core.model.VoiceState
+import com.aftabkhan.akcompanion.core.system.PermissionsSnapshot
+import com.aftabkhan.akcompanion.core.system.RuakForegroundService
+import com.aftabkhan.akcompanion.core.system.RuakOverlayService
+import com.aftabkhan.akcompanion.core.system.SystemAccessHelper
 import com.aftabkhan.akcompanion.core.tasks.FocusTimerController
 import com.aftabkhan.akcompanion.core.tasks.FocusTimerState
 import com.aftabkhan.akcompanion.core.voice.SpeechController
@@ -40,19 +47,21 @@ import java.util.UUID
 data class AkUiState(
     val screen: AkScreen = AkScreen.BOOT,
     val activeRoute: AkRoute = AkRoute.HOME_HUD,
+    val studioTab: StudioTab = StudioTab.AVATARS,
     val settings: AkSettingsState = AkSettingsState(),
     val voiceState: VoiceState = VoiceState.IDLE,
     val audioLevel: Float = 0f,
     val hasGeminiKey: Boolean = false,
-    // Strictly empty until user actually speaks or sends a message
     val chatMessages: List<ChatMessage> = emptyList(),
     val memories: List<MemoryEntity> = emptyList(),
     val quickTasks: List<TaskNoteEntity> = emptyList(),
+    val routines: List<RoutineEntity> = emptyList(),
+    val contacts: List<ContactEntry> = emptyList(),
     val telemetry: DeviceTelemetry = DeviceTelemetry(),
+    val permissions: PermissionsSnapshot = PermissionsSnapshot(),
     val installedApps: List<LaunchableApp> = emptyList(),
     val torchEnabled: Boolean = false,
     val timerState: FocusTimerState = FocusTimerState(),
-    val commandLog: List<String> = emptyList(),
     val toastMessage: String? = null
 )
 
@@ -67,6 +76,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         AkUiState(
             hasGeminiKey = app.secureKeyStore.hasGeminiKey(),
             telemetry = app.taskExecutor.readTelemetry(),
+            permissions = SystemAccessHelper.snapshot(app),
             torchEnabled = app.taskExecutor.isTorchEnabled()
         )
     )
@@ -75,9 +85,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     init {
         viewModelScope.launch {
             app.preferences.settingsFlow.collect { s ->
-                _uiState.update { cur ->
-                    cur.copy(settings = s)
-                }
+                _uiState.update { it.copy(settings = s) }
             }
         }
         viewModelScope.launch {
@@ -88,6 +96,11 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch {
             app.taskNoteRepository.observeTasks().collect { list ->
                 _uiState.update { it.copy(quickTasks = list) }
+            }
+        }
+        viewModelScope.launch {
+            app.routineRepository.observeRoutines().collect { list ->
+                _uiState.update { it.copy(routines = list) }
             }
         }
         viewModelScope.launch {
@@ -106,7 +119,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         }
         viewModelScope.launch {
             while (true) {
-                delay(20_000L)
+                delay(15_000L)
                 refreshTelemetry()
             }
         }
@@ -122,20 +135,37 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             AkScreen.BOOT -> AkRoute.HOME_HUD
         }
         _uiState.update { it.copy(screen = screen, activeRoute = route) }
-        if (screen == AkScreen.HOME || screen == AkScreen.TASKS) refreshTelemetry()
+        refreshTelemetry()
+        refreshPermissions()
     }
 
     fun navigateRoute(route: AkRoute) {
         val targetScreen = when (route) {
             AkRoute.HOME_HUD -> AkScreen.HOME
             AkRoute.MORPH_LAB, AkRoute.ENVIRONMENTS, AkRoute.VOICE_LAB -> AkScreen.STUDIO
-            AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS -> AkScreen.TASKS
+            AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS, AkRoute.ROUTINES -> AkScreen.TASKS
             AkRoute.MEMORY_VAULT -> AkScreen.VAULT
             AkRoute.DEVELOPER_DOSSIER -> AkScreen.DOSSIER
             else -> _uiState.value.screen
         }
-        _uiState.update { it.copy(screen = targetScreen, activeRoute = route) }
+        val tab = when (route) {
+            AkRoute.ENVIRONMENTS -> StudioTab.THEMES
+            AkRoute.VOICE_LAB -> StudioTab.VOICE
+            AkRoute.MORPH_LAB -> StudioTab.AVATARS
+            else -> _uiState.value.studioTab
+        }
+        _uiState.update { it.copy(screen = targetScreen, activeRoute = route, studioTab = tab) }
         refreshTelemetry()
+        refreshPermissions()
+    }
+
+    fun selectStudioTab(tab: StudioTab) {
+        val route = when (tab) {
+            StudioTab.AVATARS -> AkRoute.MORPH_LAB
+            StudioTab.THEMES -> AkRoute.ENVIRONMENTS
+            StudioTab.VOICE -> AkRoute.VOICE_LAB
+        }
+        _uiState.update { it.copy(studioTab = tab, activeRoute = route) }
     }
 
     fun replayIntro() {
@@ -146,6 +176,17 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         _uiState.update { it.copy(telemetry = app.taskExecutor.readTelemetry()) }
     }
 
+    fun refreshPermissions() {
+        _uiState.update { it.copy(permissions = SystemAccessHelper.snapshot(app)) }
+    }
+
+    fun searchContacts(query: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val hits = app.taskExecutor.searchContacts(query)
+            _uiState.update { it.copy(contacts = hits) }
+        }
+    }
+
     fun selectMode(mode: CompanionMode) {
         viewModelScope.launch { app.preferences.setMode(mode) }
         showToast("${mode.label.lowercase().replaceFirstChar { it.uppercase() }} mode active")
@@ -153,22 +194,16 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     fun selectAvatar(avatar: AvatarType) {
         viewModelScope.launch { app.preferences.setAvatar(avatar) }
-        showToast("Avatar set to ${avatar.displayName}")
+        showToast("${avatar.displayName} activated")
     }
 
     fun selectTheme(theme: EnvironmentTheme) {
         viewModelScope.launch { app.preferences.setTheme(theme) }
-        showToast("Theme set to ${theme.displayName}")
+        showToast("${theme.displayName} applied")
     }
 
     fun updateBgIntensity(value: Float) {
         viewModelScope.launch { app.preferences.setBgIntensity(value) }
-    }
-
-    fun toggleLowPowerMode() {
-        val next = !_uiState.value.settings.lowPowerMode
-        viewModelScope.launch { app.preferences.setLowPowerMode(next) }
-        showToast(if (next) "Low motion enabled" else "Full motion enabled")
     }
 
     fun updateVoiceConfig(config: VoiceConfig) {
@@ -179,6 +214,64 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         val next = !_uiState.value.settings.autoTalk
         viewModelScope.launch { app.preferences.setAutoTalk(next) }
         showToast(if (next) "Hands-Free enabled" else "Hands-Free disabled")
+    }
+
+    /* Background & Overlay Toggles */
+    fun toggleBackgroundService() {
+        val next = !_uiState.value.settings.bgServiceEnabled
+        viewModelScope.launch { app.preferences.setBgServiceEnabled(next) }
+        if (next) {
+            RuakForegroundService.start(app)
+            showToast("Background service started")
+        } else {
+            RuakForegroundService.stop(app)
+            showToast("Background service stopped")
+        }
+    }
+
+    fun toggleLockScreenMode() {
+        val next = !_uiState.value.settings.lockScreenMode
+        viewModelScope.launch { app.preferences.setLockScreenMode(next) }
+        showToast(if (next) "Lock-screen mode enabled" else "Lock-screen mode disabled")
+    }
+
+    fun toggleFloatingOverlay(): Boolean {
+        val next = !_uiState.value.settings.floatingOverlayEnabled
+        if (next && !SystemAccessHelper.snapshot(app).overlay) {
+            SystemAccessHelper.openOverlaySettings(app)
+            showToast("Allow overlay access first")
+            return false
+        }
+        viewModelScope.launch { app.preferences.setFloatingOverlayEnabled(next) }
+        if (next) {
+            RuakOverlayService.start(app)
+            showToast("Floating Core Orb enabled")
+        } else {
+            RuakOverlayService.stop(app)
+            showToast("Floating Core Orb disabled")
+        }
+        return true
+    }
+
+    fun toggleAutoStartOnBoot() {
+        val next = !_uiState.value.settings.autoStartOnBoot
+        viewModelScope.launch { app.preferences.setAutoStartOnBoot(next) }
+        showToast(if (next) "Auto-start on boot enabled" else "Auto-start on boot disabled")
+    }
+
+    fun toggleKeepScreenAwake() {
+        val next = !_uiState.value.settings.keepScreenAwake
+        viewModelScope.launch { app.preferences.setKeepScreenAwake(next) }
+        showToast(if (next) "Screen will stay awake on Home" else "Default screen timeout restored")
+    }
+
+    fun toggleLowPowerMode() {
+        val next = !_uiState.value.settings.lowPowerMode
+        viewModelScope.launch { app.preferences.setLowPowerMode(next) }
+    }
+
+    fun lockScreenNow() {
+        showToast(SystemAccessHelper.lockScreenNow(app))
     }
 
     fun saveGeminiConfig(apiKey: String, model: String) {
@@ -201,7 +294,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     }
 
     fun testVoice() {
-        speakResponse("Voice calibrated. Tone aur speed set hain.")
+        speakResponse("RUAK voice calibrated. Tone aur speed set hain.")
     }
 
     fun triggerVoiceInput() {
@@ -233,8 +326,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             viewModelScope.launch {
                 val reply = executeCommand(cmd)
                 appendChat(fromUser = false, text = reply, mode = mode)
-                if (_uiState.value.settings.autoTalk) speakResponse(reply)
-                else resetIdleState()
+                if (_uiState.value.settings.autoTalk) speakResponse(reply) else resetIdleState()
             }
             return
         }
@@ -259,73 +351,62 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
             replyResult.onSuccess { reply ->
                 appendChat(fromUser = false, text = reply, mode = mode)
-                if (_uiState.value.settings.autoTalk) speakResponse(reply)
-                else resetIdleState()
+                if (_uiState.value.settings.autoTalk) speakResponse(reply) else resetIdleState()
             }.onFailure {
-                val fallback = "Connection error aaya hai. Abhi local reply de raha hoon."
-                appendChat(fromUser = false, text = fallback, mode = mode)
+                appendChat(fromUser = false, text = "Connection error aaya hai. Key ya network check karo.", mode = mode)
                 showToast("Could not reach AI service")
                 resetIdleState()
             }
         }
     }
 
-    private suspend fun executeCommand(cmd: ParsedCommand): String {
-        val (reply, logLine) = when (cmd) {
-            is ParsedCommand.Torch -> {
-                val (enabled, msg) = app.taskExecutor.setTorch(cmd.enabled)
-                _uiState.update { it.copy(torchEnabled = enabled) }
-                (if (enabled) "Flashlight on kar di." else "Flashlight band kar di.") to msg
-            }
-            is ParsedCommand.Timer -> {
-                focusTimer.setDuration(cmd.seconds)
-                focusTimer.start {
-                    showToast("Timer complete")
-                    speakResponse("Timer poora ho gaya.")
-                }
-                "Timer set hai: ${cmd.label}." to "Timer started (${cmd.label})"
-            }
-            is ParsedCommand.Alarm -> {
-                val msg = app.taskExecutor.setAlarm(cmd.hour, cmd.minute)
-                "Alarm set karne ke liye Clock khol diya." to msg
-            }
-            is ParsedCommand.OpenApp -> {
-                val msg = app.taskExecutor.launchApp(cmd.appQuery)
-                "Opening ${cmd.appQuery}." to msg
-            }
-            is ParsedCommand.Call -> {
-                val msg = app.taskExecutor.dialOrLookup(cmd.target)
-                "Dialer khol diya ${cmd.target} ke liye." to msg
-            }
-            is ParsedCommand.AddTask -> {
-                app.taskNoteRepository.addTask(cmd.text)
-                "Tasks mein add kar diya: \"${cmd.text}\"" to "Task added: ${cmd.text}"
-            }
-            is ParsedCommand.AddMemory -> {
-                app.memoryRepository.addMemory(
-                    category = "Custom Notes",
-                    title = cmd.content.take(36),
-                    content = cmd.content,
-                    isPinned = false
-                )
-                "Vault mein save kar diya." to "Memory saved"
-            }
-            is ParsedCommand.Search -> {
-                val msg = app.taskExecutor.openWebSearch(cmd.query)
-                "Search khol diya: ${cmd.query}." to msg
-            }
-            is ParsedCommand.Telemetry -> {
-                val t = app.taskExecutor.readTelemetry()
-                _uiState.update { it.copy(telemetry = t) }
-                "Battery ${t.batteryPercent}%${if (t.isCharging) " charging" else ""} hai, volume ${t.mediaVolumePercent}%." to "Status checked"
-            }
-            is ParsedCommand.SwitchTheme -> {
-                app.preferences.setTheme(cmd.theme)
-                "Theme shift kar diya: ${cmd.theme.displayName}." to "Theme: ${cmd.theme.displayName}"
-            }
+    private suspend fun executeCommand(cmd: ParsedCommand): String = when (cmd) {
+        is ParsedCommand.Torch -> {
+            val (enabled, _) = app.taskExecutor.setTorch(cmd.enabled)
+            _uiState.update { it.copy(torchEnabled = enabled) }
+            if (enabled) "Flashlight on kar di." else "Flashlight band kar di."
         }
-        logCommand(logLine)
-        return reply
+        is ParsedCommand.Timer -> {
+            focusTimer.setDuration(cmd.seconds)
+            focusTimer.start {
+                showToast("Timer complete")
+                speakResponse("Timer poora ho gaya.")
+            }
+            "Timer set hai: ${cmd.label}."
+        }
+        is ParsedCommand.Alarm -> {
+            app.taskExecutor.setAlarm(cmd.hour, cmd.minute)
+            "Alarm set karne ke liye Clock khol diya."
+        }
+        is ParsedCommand.OpenApp -> {
+            app.taskExecutor.launchApp(cmd.appQuery)
+            "Opening ${cmd.appQuery}."
+        }
+        is ParsedCommand.Call -> {
+            app.taskExecutor.callOrDial(cmd.target, directCall = true)
+            "Calling ${cmd.target}."
+        }
+        is ParsedCommand.AddTask -> {
+            app.taskNoteRepository.addTask(cmd.text)
+            "Notes mein add kar diya: \"${cmd.text}\""
+        }
+        is ParsedCommand.AddMemory -> {
+            app.memoryRepository.addMemory("Custom Notes", cmd.content.take(36), cmd.content, false)
+            "Vault mein save kar diya."
+        }
+        is ParsedCommand.Search -> {
+            app.taskExecutor.openWebSearch(cmd.query)
+            "Search khol diya: ${cmd.query}."
+        }
+        is ParsedCommand.Telemetry -> {
+            val t = app.taskExecutor.readTelemetry()
+            _uiState.update { it.copy(telemetry = t) }
+            "Battery ${t.batteryPercent}%${if (t.isCharging) " charging" else ""} hai, volume ${t.mediaVolumePercent}%."
+        }
+        is ParsedCommand.SwitchTheme -> {
+            app.preferences.setTheme(cmd.theme)
+            "Theme shift kar diya: ${cmd.theme.displayName}."
+        }
     }
 
     private fun speakResponse(text: String) {
@@ -348,64 +429,37 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         _uiState.update { it.copy(chatMessages = (it.chatMessages + msg).takeLast(60)) }
     }
 
-    private fun logCommand(message: String) {
-        val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        _uiState.update { it.copy(commandLog = (listOf("$ts  $message") + it.commandLog).take(20)) }
-    }
-
-    fun setTimerDuration(seconds: Int) {
-        focusTimer.setDuration(seconds)
-        logCommand("Timer set to ${seconds / 60}m")
-    }
+    /* Tasks & Tools */
+    fun setTimerDuration(seconds: Int) = focusTimer.setDuration(seconds)
 
     fun toggleTimer() {
-        if (_uiState.value.timerState.isRunning) {
-            focusTimer.pause()
-            logCommand("Timer paused")
-        } else {
-            focusTimer.start {
-                showToast("Timer complete")
-                speakResponse("Focus session complete.")
-            }
-            logCommand("Timer started")
+        if (_uiState.value.timerState.isRunning) focusTimer.pause()
+        else focusTimer.start {
+            showToast("Timer complete")
+            speakResponse("Focus session complete.")
         }
     }
 
-    fun resetTimer() {
-        focusTimer.reset()
-        logCommand("Timer reset")
-    }
+    fun resetTimer() = focusTimer.reset()
 
-    fun setAlarm(hour: Int, minute: Int) {
-        val msg = app.taskExecutor.setAlarm(hour, minute)
-        logCommand(msg)
-        showToast(msg)
-    }
-
-    fun dialTarget(target: String) {
-        val msg = app.taskExecutor.dialOrLookup(target)
-        logCommand(msg)
-        showToast(msg)
-    }
+    fun setAlarm(hour: Int, minute: Int) = showToast(app.taskExecutor.setAlarm(hour, minute))
+    fun setSystemTimer(seconds: Int) = showToast(app.taskExecutor.setSystemTimer(seconds))
+    fun callTarget(target: String, direct: Boolean = true) = showToast(app.taskExecutor.callOrDial(target, direct))
 
     fun toggleTorch() {
         val (enabled, msg) = app.taskExecutor.setTorch(!_uiState.value.torchEnabled)
         _uiState.update { it.copy(torchEnabled = enabled) }
-        logCommand(msg)
         showToast(msg)
     }
 
-    fun launchApp(nameOrPkg: String) {
-        val msg = app.taskExecutor.launchApp(nameOrPkg)
-        logCommand(msg)
-        showToast(msg)
-    }
+    fun launchApp(nameOrPkg: String) = showToast(app.taskExecutor.launchApp(nameOrPkg))
 
     fun addQuickTask(text: String) {
-        viewModelScope.launch {
-            app.taskNoteRepository.addTask(text)
-            logCommand("Note added")
-        }
+        viewModelScope.launch { app.taskNoteRepository.addTask(text) }
+    }
+
+    fun updateQuickTask(id: String, text: String) {
+        viewModelScope.launch { app.taskNoteRepository.updateTask(id, text) }
     }
 
     fun toggleQuickTask(id: String) {
@@ -416,31 +470,40 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch { app.taskNoteRepository.deleteTask(id) }
     }
 
+    fun addRoutine(title: String, timeLabel: String, actionHint: String) {
+        viewModelScope.launch {
+            app.routineRepository.addRoutine(title, timeLabel, actionHint)
+            showToast("Routine saved")
+        }
+    }
+
+    fun toggleRoutine(id: String) {
+        viewModelScope.launch { app.routineRepository.toggleEnabled(id) }
+    }
+
+    fun deleteRoutine(id: String) {
+        viewModelScope.launch {
+            app.routineRepository.deleteRoutine(id)
+            showToast("Routine deleted")
+        }
+    }
+
     fun setMediaVolume(percent: Int) {
         val applied = app.taskExecutor.setMediaVolumePercent(percent)
         _uiState.update { it.copy(telemetry = it.telemetry.copy(mediaVolumePercent = applied)) }
     }
 
-    fun openSettingsPanel(kind: String) {
-        val msg = app.taskExecutor.openSettingsPanel(kind)
-        logCommand(msg)
+    fun setRingVolume(percent: Int) {
+        val applied = app.taskExecutor.setRingVolumePercent(percent)
+        _uiState.update { it.copy(telemetry = it.telemetry.copy(ringVolumePercent = applied)) }
     }
 
-    fun openWebSearch(query: String) {
-        val msg = app.taskExecutor.openWebSearch(query)
-        logCommand(msg)
-    }
+    fun openSettingsPanel(kind: String) = showToast(app.taskExecutor.openSettingsPanel(kind))
+    fun openWebSearch(query: String) = showToast(app.taskExecutor.openWebSearch(query))
+    fun openWhatsAppDraft(phone: String, message: String) = showToast(app.taskExecutor.openWhatsAppDraft(phone, message))
+    fun openSmsDraft(phone: String, message: String) = showToast(app.taskExecutor.openSmsDraft(phone, message))
 
-    fun openWhatsAppDraft(phone: String, message: String) {
-        val msg = app.taskExecutor.openWhatsAppDraft(phone, message)
-        logCommand(msg)
-    }
-
-    fun openSmsDraft(phone: String, message: String) {
-        val msg = app.taskExecutor.openSmsDraft(phone, message)
-        logCommand(msg)
-    }
-
+    /* Memory Vault */
     fun addMemory(category: String, title: String, content: String, isPinned: Boolean) {
         viewModelScope.launch {
             app.memoryRepository.addMemory(category, title, content, isPinned)
@@ -466,13 +529,8 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch { app.memoryRepository.togglePin(id) }
     }
 
-    fun showToast(msg: String) {
-        _uiState.update { it.copy(toastMessage = msg) }
-    }
-
-    fun consumeToast() {
-        _uiState.update { it.copy(toastMessage = null) }
-    }
+    fun showToast(msg: String) = _uiState.update { it.copy(toastMessage = msg) }
+    fun consumeToast() = _uiState.update { it.copy(toastMessage = null) }
 
     override fun onCleared() {
         speech.release()

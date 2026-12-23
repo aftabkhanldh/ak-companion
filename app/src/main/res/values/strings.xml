@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">RUAK</string>
+    <string name="accessibility_service_label">RUAK System Control</string>
+    <string name="accessibility_service_description">Allows RUAK to perform screen lock, home, back, and notification shade actions when requested.</string>
+    <string name="notification_listener_label">RUAK Notification Access</string>
+    <string name="device_admin_label">RUAK Screen Lock</string>
+    <string name="device_admin_description">Enables instant voice/tap screen locking and system security controls.</string>
 </resources>

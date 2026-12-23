@@ -3,7 +3,9 @@ package com.aftabkhan.akcompanion
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -40,11 +42,13 @@ import com.aftabkhan.akcompanion.ui.components.AnimatedBackgroundCanvas
 import com.aftabkhan.akcompanion.ui.components.BottomDock
 import com.aftabkhan.akcompanion.ui.components.RuakDrawerSheet
 import com.aftabkhan.akcompanion.ui.screens.ArchitectDossierScreen
+import com.aftabkhan.akcompanion.ui.screens.BackgroundOverlayScreen
 import com.aftabkhan.akcompanion.ui.screens.BootScreen
 import com.aftabkhan.akcompanion.ui.screens.CommandCoreScreen
 import com.aftabkhan.akcompanion.ui.screens.HomeScreen
 import com.aftabkhan.akcompanion.ui.screens.MemoryVaultScreen
 import com.aftabkhan.akcompanion.ui.screens.ModuleRouteScreen
+import com.aftabkhan.akcompanion.ui.screens.PermissionsScreen
 import com.aftabkhan.akcompanion.ui.screens.StudioScreen
 import com.aftabkhan.akcompanion.ui.state.AkViewModel
 import com.aftabkhan.akcompanion.ui.theme.AkShapes
@@ -55,12 +59,20 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private var pendingMicAction: (() -> Unit)? = null
+    private var activeVm: AkViewModel? = null
 
     private val audioPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        activeVm?.refreshPermissions()
         if (granted) pendingMicAction?.invoke()
         pendingMicAction = null
+    }
+
+    private val generalPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        activeVm?.refreshPermissions()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +84,35 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val vm: AkViewModel = viewModel(factory = AkViewModel.Factory(application as AkApplication))
+            activeVm = vm
             val uiState by vm.uiState.collectAsState()
+
+            // Dynamically apply Lock-Screen Mode & Keep Screen Awake flags
+            LaunchedEffect(uiState.settings.lockScreenMode) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    setShowWhenLocked(uiState.settings.lockScreenMode)
+                    setTurnScreenOn(uiState.settings.lockScreenMode)
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (uiState.settings.lockScreenMode) {
+                        window.addFlags(
+                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                        )
+                    } else {
+                        window.clearFlags(
+                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                        )
+                    }
+                }
+            }
+
+            LaunchedEffect(uiState.settings.keepScreenAwake, uiState.screen) {
+                val keepOn = uiState.settings.keepScreenAwake && uiState.screen == AkScreen.HOME
+                if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
 
             AkTheme(theme = uiState.settings.theme) {
                 RuakRootShell(
@@ -88,17 +128,27 @@ class MainActivity : ComponentActivity() {
                             pendingMicAction = { vm.triggerVoiceInput() }
                             audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
+                    },
+                    onRequestPermission = { perm ->
+                        generalPermLauncher.launch(perm)
                     }
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activeVm?.refreshPermissions()
+        activeVm?.refreshTelemetry()
     }
 }
 
 @Composable
 private fun RuakRootShell(
     vm: AkViewModel,
-    onRequestVoiceInput: () -> Unit
+    onRequestVoiceInput: () -> Unit,
+    onRequestPermission: (String) -> Unit
 ) {
     val state by vm.uiState.collectAsState()
     val palette = akPalette()
@@ -196,28 +246,37 @@ private fun RuakRootShell(
                             )
                             AkRoute.MORPH_LAB, AkRoute.ENVIRONMENTS, AkRoute.VOICE_LAB -> StudioScreen(
                                 state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onSelectTab = vm::selectStudioTab,
                                 onSelectAvatar = vm::selectAvatar,
                                 onSelectTheme = vm::selectTheme,
                                 onIntensityChange = vm::updateBgIntensity,
-                                onToggleLowPower = vm::toggleLowPowerMode,
                                 onVoiceConfigChange = vm::updateVoiceConfig,
-                                onTestVoice = vm::testVoice,
-                                onSaveGeminiConfig = vm::saveGeminiConfig,
-                                onClearGeminiKey = vm::clearGeminiKey
+                                onTestVoice = vm::testVoice
                             )
-                            AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS -> CommandCoreScreen(
+                            AkRoute.TASK_TOOLS, AkRoute.NOTES_CHECKLISTS, AkRoute.ROUTINES -> CommandCoreScreen(
                                 state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onNavigateRoute = vm::navigateRoute,
                                 onPresetTimer = vm::setTimerDuration,
                                 onToggleTimer = vm::toggleTimer,
                                 onResetTimer = vm::resetTimer,
                                 onSetAlarm = vm::setAlarm,
-                                onDial = vm::dialTarget,
+                                onSetSystemTimer = vm::setSystemTimer,
+                                onSearchContacts = vm::searchContacts,
+                                onCallTarget = vm::callTarget,
                                 onToggleTorch = vm::toggleTorch,
                                 onLaunchApp = vm::launchApp,
                                 onAddTask = vm::addQuickTask,
+                                onUpdateTask = vm::updateQuickTask,
                                 onToggleTask = vm::toggleQuickTask,
                                 onDeleteTask = vm::deleteQuickTask,
-                                onVolumeChange = vm::setMediaVolume,
+                                onAddRoutine = vm::addRoutine,
+                                onToggleRoutine = vm::toggleRoutine,
+                                onDeleteRoutine = vm::deleteRoutine,
+                                onMediaVolumeChange = vm::setMediaVolume,
+                                onRingVolumeChange = vm::setRingVolume,
+                                onLockScreenNow = vm::lockScreenNow,
                                 onOpenSettingsPanel = vm::openSettingsPanel,
                                 onWebSearch = vm::openWebSearch,
                                 onWhatsAppDraft = vm::openWhatsAppDraft,
@@ -230,13 +289,24 @@ private fun RuakRootShell(
                                 onDeleteMemory = vm::deleteMemory,
                                 onTogglePin = vm::togglePinMemory
                             )
+                            AkRoute.PERMISSIONS -> PermissionsScreen(
+                                state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onRequestPermission = onRequestPermission
+                            )
+                            AkRoute.BACKGROUND_OVERLAY -> BackgroundOverlayScreen(
+                                state = state,
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onToggleBgService = vm::toggleBackgroundService,
+                                onToggleLockScreen = vm::toggleLockScreenMode,
+                                onToggleOverlay = { vm.toggleFloatingOverlay() },
+                                onToggleAutoBoot = vm::toggleAutoStartOnBoot,
+                                onToggleKeepAwake = vm::toggleKeepScreenAwake
+                            )
                             AkRoute.DEVELOPER_DOSSIER -> ArchitectDossierScreen()
                             AkRoute.AI_ENGINE_SETUP,
                             AkRoute.CONVERSATION_HISTORY,
-                            AkRoute.PERMISSIONS,
-                            AkRoute.BACKGROUND_OVERLAY,
-                            AkRoute.PREFERENCES,
-                            AkRoute.ROUTINES -> ModuleRouteScreen(
+                            AkRoute.PREFERENCES -> ModuleRouteScreen(
                                 route = route,
                                 state = state,
                                 onBackHome = { vm.navigate(AkScreen.HOME) },

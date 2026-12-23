@@ -33,7 +33,12 @@ window.RUAKAI = (function () {
     const sm = t.match(/^(?:search|google)[:\s-]+(.+)/i);
     if (sm) return { type: 'search', query: sm[1].trim() };
     if (/(cipher grid|cipher|grid)/.test(low)) return { type: 'theme', themeId: 'cipher_grid' };
-    if (/(chrono gold|chrono|gold)/.test(low)) return { type: 'theme', themeId: 'chrono_gold' };
+    if (/(chrono obsidian|obsidian|gold)/.test(low)) return { type: 'theme', themeId: 'chrono_obsidian' };
+    if (/(event horizon|horizon)/.test(low)) return { type: 'theme', themeId: 'event_horizon' };
+    if (/(solar bronze|bronze)/.test(low)) return { type: 'theme', themeId: 'solar_bronze' };
+    if (/(crimson stealth|crimson)/.test(low)) return { type: 'theme', themeId: 'crimson_stealth' };
+    if (/(twilight slate|twilight)/.test(low)) return { type: 'theme', themeId: 'twilight_slate' };
+    if (/(titanium mist|titanium)/.test(low)) return { type: 'theme', themeId: 'titanium_mist' };
     if (/(void cyan|cyan)/.test(low)) return { type: 'theme', themeId: 'void_cyan' };
     return null;
   }
@@ -108,8 +113,8 @@ window.RUAKAI = (function () {
     const u = new SpeechSynthesisUtterance(text);
     const shift = { Grounded: 0, Calm: -0.08, Sharp: 0.05, Whisper: -0.14 }[settings.voiceTone] || 0;
     u.lang = settings.voiceLang || 'en-IN';
-    u.rate = Number(settings.voiceSpeed) || 1.0;
-    u.pitch = Math.max(0.6, Math.min(1.4, (Number(settings.voicePitch) || 0.96) + shift));
+    u.rate = Math.max(0.75, Math.min(1.50, Number(settings.voiceSpeed) || 1.0));
+    u.pitch = Math.max(0.65, Math.min(1.40, (Number(settings.voicePitch) || 0.96) + shift));
     u.onstart = () => onStart && onStart();
     u.onend = () => onEnd && onEnd();
     u.onerror = () => onEnd && onEnd();

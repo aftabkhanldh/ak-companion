@@ -13,6 +13,12 @@ class TaskNoteRepository(private val dao: TaskNoteDao) {
         dao.insert(TaskNoteEntity(text = clean))
     }
 
+    suspend fun updateTask(id: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        dao.updateText(id, clean)
+    }
+
     suspend fun toggleDone(id: String) = dao.toggleDone(id)
 
     suspend fun deleteTask(id: String) = dao.deleteById(id)

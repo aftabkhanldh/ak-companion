@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RUAK — CHRONO-ARCHITECT LUXURY DESIGN SYSTEM
+   RUAK — CHRONO-ARCHITECT LUXURY DESIGN SYSTEM (PART 2)
    Swiss cyber-horology • Machined titanium • High-contrast dark obsidian
    ========================================================================== */
 
@@ -19,6 +19,8 @@
   --accent-secondary-rgb: 99, 210, 255;
   --warning: #f5a623;
   --danger: #e06c75;
+  --granted: #6ce0b8;
+  --granted-rgb: 108, 224, 184;
 
   --text-primary: #f3f7fc;
   --text-secondary: #9fb0c7;
@@ -34,8 +36,8 @@
   --ease-lux: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 8 Sci-Fi Environment Themes */
-[data-theme="chrono_gold"] {
+/* 8 Luxury Environment Themes — Exact 1:1 parity with Android AkTheme.kt */
+[data-theme="chrono_obsidian"] {
   --bg-void: #05070a;
   --bg-ambient: #0b0f17;
   --surface: #11161f;
@@ -47,14 +49,6 @@
   --accent-secondary-rgb: 99, 210, 255;
   --dock-surface: #0a0d14;
   --dock-hairline: #263143;
-}
-
-[data-theme="obsidian_noir"] {
-  --accent: #cbb082;
-  --accent-rgb: 203, 176, 130;
-  --accent-secondary: #8fb2d1;
-  --accent-secondary-rgb: 143, 178, 209;
-  --border: #333c4a;
 }
 
 [data-theme="cipher_grid"] {
@@ -71,32 +65,36 @@
   --dock-hairline: #1d383a;
 }
 
-[data-theme="void_cyan"] {
-  --bg-void: #000000;
-  --bg-ambient: #070c14;
-  --surface: #0c1420;
-  --chip-fill: #152030;
-  --border: #25374f;
-  --accent: #5fe1ff;
-  --accent-rgb: 95, 225, 255;
-  --accent-secondary: #8b7cff;
-  --accent-secondary-rgb: 139, 124, 255;
-  --dock-surface: #060a11;
-  --dock-hairline: #1d2c42;
+[data-theme="event_horizon"] {
+  --bg-void: #010104;
+  --bg-ambient: #080814;
+  --surface: #101120;
+  --chip-fill: #181a30;
+  --border: #2e3252;
+  --accent: #d6e0f0;
+  --accent-rgb: 214, 224, 240;
+  --accent-secondary: #7d74ff;
+  --accent-secondary-rgb: 125, 116, 255;
+  --dock-surface: #05050c;
+  --dock-hairline: #22253e;
 }
 
-[data-theme="twilight_slate"] {
-  --bg-ambient: #0d0b18;
-  --surface: #141122;
-  --chip-fill: #1e1a30;
-  --border: #352f52;
-  --accent: #a79bff;
-  --accent-rgb: 167, 155, 255;
-  --accent-secondary: #63d2ff;
-  --accent-secondary-rgb: 99, 210, 255;
+[data-theme="solar_bronze"] {
+  --bg-void: #060402;
+  --bg-ambient: #120c07;
+  --surface: #19120b;
+  --chip-fill: #241b11;
+  --border: #473624;
+  --accent: #dc9c5b;
+  --accent-rgb: 220, 156, 91;
+  --accent-secondary: #f0c68a;
+  --accent-secondary-rgb: 240, 198, 138;
+  --dock-surface: #0b0805;
+  --dock-hairline: #332619;
 }
 
 [data-theme="crimson_stealth"] {
+  --bg-void: #050304;
   --bg-ambient: #12090c;
   --surface: #191014;
   --chip-fill: #24171d;
@@ -105,28 +103,50 @@
   --accent-rgb: 217, 100, 106;
   --accent-secondary: #e2b46e;
   --accent-secondary-rgb: 226, 180, 110;
+  --dock-surface: #0a0607;
+  --dock-hairline: #311f25;
 }
 
-[data-theme="titanium"] {
-  --bg-ambient: #0e1219;
-  --surface: #141922;
-  --chip-fill: #1d2532;
-  --border: #344154;
-  --accent: #c8d6e8;
-  --accent-rgb: 200, 214, 232;
+[data-theme="twilight_slate"] {
+  --bg-void: #040308;
+  --bg-ambient: #0d0b18;
+  --surface: #141122;
+  --chip-fill: #1e1a30;
+  --border: #352f52;
+  --accent: #a79bff;
+  --accent-rgb: 167, 155, 255;
   --accent-secondary: #63d2ff;
   --accent-secondary-rgb: 99, 210, 255;
+  --dock-surface: #080710;
+  --dock-hairline: #26223c;
 }
 
-[data-theme="amber_dusk"] {
-  --bg-ambient: #120d08;
-  --surface: #1a140d;
-  --chip-fill: #261d14;
-  --border: #473726;
-  --accent: #ffb547;
-  --accent-rgb: 255, 181, 71;
-  --accent-secondary: #e2b46e;
-  --accent-secondary-rgb: 226, 180, 110;
+[data-theme="titanium_mist"] {
+  --bg-void: #05070a;
+  --bg-ambient: #0e131b;
+  --surface: #141a24;
+  --chip-fill: #1e2634;
+  --border: #354358;
+  --accent: #cbd8e8;
+  --accent-rgb: 203, 216, 232;
+  --accent-secondary: #8fb2d1;
+  --accent-secondary-rgb: 143, 178, 209;
+  --dock-surface: #090c11;
+  --dock-hairline: #273242;
+}
+
+[data-theme="void_cyan"] {
+  --bg-void: #000000;
+  --bg-ambient: #070c14;
+  --surface: #0c1420;
+  --chip-fill: #152030;
+  --border: #25374f;
+  --accent: #5fe1ff;
+  --accent-rgb: 95, 225, 255;
+  --accent-secondary: #5c8cff;
+  --accent-secondary-rgb: 92, 140, 255;
+  --dock-surface: #060a11;
+  --dock-hairline: #1d2c42;
 }
 
 *, *::before, *::after {
@@ -141,6 +161,7 @@ html, body {
   height: 100%;
   background: var(--bg-void);
   color: var(--text-primary);
+  color-scheme: dark;
   font-family: var(--font-body);
   font-size: 15px;
   line-height: 1.45;

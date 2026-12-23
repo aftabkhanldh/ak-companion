@@ -74,10 +74,13 @@ object CommandParser {
         if (Regex("(cipher|cipher grid|grid|hologram)\\s*(mode|theme)?").containsMatchIn(low)) {
             return ParsedCommand.SwitchTheme(EnvironmentTheme.CIPHER_GRID)
         }
-        if (Regex("(obsidian noir|obsidian|noir)\\s*(mode|theme)?").containsMatchIn(low)) {
-            return ParsedCommand.SwitchTheme(EnvironmentTheme.OBSIDIAN_NOIR)
+        if (Regex("(chrono|chrono obsidian|obsidian)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.CHRONO_OBSIDIAN)
         }
-        if (Regex("(void cyan|void|cyan)\\s*(mode|theme)?").containsMatchIn(low)) {
+        if (Regex("(event horizon|horizon)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.EVENT_HORIZON)
+        }
+        if (Regex("(void cyan|cyan)\\s*(mode|theme)?").containsMatchIn(low)) {
             return ParsedCommand.SwitchTheme(EnvironmentTheme.VOID_CYAN)
         }
 

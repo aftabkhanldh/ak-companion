@@ -9,31 +9,30 @@ enum class AkScreen(val label: String) {
     DOSSIER("Dossier")
 }
 
-/**
- * Full categorized navigation routes across Companion, Utilities, Memory & Intelligence, and System.
- */
+enum class StudioTab(val label: String) {
+    AVATARS("AVATARS"),
+    THEMES("THEMES"),
+    VOICE("VOICE")
+}
+
 enum class AkRoute(
     val label: String,
     val category: String,
     val bottomTab: AkScreen?
 ) {
-    // Companion
     HOME_HUD("Home HUD", "COMPANION", AkScreen.HOME),
     MORPH_LAB("Morph Lab", "COMPANION", AkScreen.STUDIO),
     ENVIRONMENTS("Environments & Themes", "COMPANION", AkScreen.STUDIO),
     VOICE_LAB("Voice & Audio Lab", "COMPANION", AkScreen.STUDIO),
 
-    // Utilities
     TASK_TOOLS("Task Tools", "UTILITIES", AkScreen.TASKS),
     NOTES_CHECKLISTS("Notes & Checklists", "UTILITIES", AkScreen.TASKS),
     ROUTINES("Routines & Reminders", "UTILITIES", AkScreen.TASKS),
 
-    // Memory & Intelligence
     MEMORY_VAULT("Memory Vault", "MEMORY & INTELLIGENCE", AkScreen.VAULT),
     CONVERSATION_HISTORY("Conversation History", "MEMORY & INTELLIGENCE", null),
     AI_ENGINE_SETUP("AI Engine & API Setup", "MEMORY & INTELLIGENCE", null),
 
-    // System
     PERMISSIONS("Permissions & Device Access", "SYSTEM", null),
     BACKGROUND_OVERLAY("Background & Overlay", "SYSTEM", null),
     PREFERENCES("Preferences", "SYSTEM", null),
@@ -47,16 +46,35 @@ enum class CompanionMode(val label: String, val ambientNote: String) {
     COMMAND("COMMAND", "Direct")
 }
 
-enum class AvatarType(val displayName: String) {
-    ASTROLABE("Kinetic Astrolabe"),
-    RESONATOR("Resonator"),
-    BAT("Bat"),
-    HOLOGRAM("Hologram"),
-    ORB("Orb"),
-    PRISM("Prism"),
-    POD("Pod"),
-    SINGULARITY("Singularity"),
-    HELIX("Helix")
+enum class AvatarType(val displayName: String, val summary: String) {
+    ASTROLABE(
+        "Kinetic Astrolabe",
+        "Counter-rotating titanium and tungsten-gold gyro rings around a breathing nucleus."
+    ),
+    FERROFLUID(
+        "Obsidian Ferrofluid",
+        "Liquid-metal magnetic sphere with organic ripples and molten-gold inner veins."
+    ),
+    EVENT_HORIZON(
+        "Event Horizon",
+        "Pitch-black gravitational singularity bending silver and deep indigo light arcs."
+    ),
+    AETHER_MONOLITH(
+        "Aether Monolith",
+        "Faceted smoked-obsidian crystal sculpture with subtle ice-silver optical caustics."
+    ),
+    STEALTH_CORE(
+        "Stealth Core",
+        "Forged-carbon aerodynamic artifact with brushed tungsten plates and amber optics."
+    ),
+    CIPHER_ENTITY(
+        "Cipher Entity",
+        "Volumetric holographic scan-planes, depth rings, and cold emerald-cyan telemetry."
+    ),
+    BAT(
+        "Bat",
+        "Razor-sharp matte-titanium winged mechanical entity with glowing optical accents."
+    )
 }
 
 enum class EnvironmentTheme(
@@ -64,45 +82,45 @@ enum class EnvironmentTheme(
     val desc: String,
     val bgStyle: BgStyle
 ) {
-    CHRONO_GOLD(
-        "Chrono Gold",
-        "Obsidian canvas, tungsten gold and titanium",
+    CHRONO_OBSIDIAN(
+        "Chrono Obsidian",
+        "Crushed obsidian black with brushed tungsten gold and subtle overhead studio depth.",
         BgStyle.CHRONO
-    ),
-    OBSIDIAN_NOIR(
-        "Obsidian Noir",
-        "Matte obsidian depth with silver-bronze light",
-        BgStyle.NOIR
     ),
     CIPHER_GRID(
         "Cipher Grid",
-        "Holographic horizon grid and depth streams",
+        "Deep dark sci-fi perspective hologram floor with subtle cascading encrypted data traces and cold teal accents.",
         BgStyle.CIPHER
     ),
-    VOID_CYAN(
-        "Void Cyan",
-        "Pure OLED black, ice cyan and deep violet",
+    EVENT_HORIZON(
+        "Event Horizon",
+        "Pure deep space void with cold silver-white light arcs and deep ultraviolet accents.",
         BgStyle.VOID
     ),
-    TWILIGHT_SLATE(
-        "Twilight Slate",
-        "Midnight indigo haze and muted violet",
+    SOLAR_BRONZE(
+        "Solar Bronze",
+        "Warm matte charcoal with weathered antique bronze highlights and ambient ember glow.",
         BgStyle.AMBIENT
     ),
     CRIMSON_STEALTH(
         "Crimson Stealth",
-        "Obsidian slate with muted crimson horizon",
+        "Forged carbon obsidian with sharp tactical crimson-amber highlights.",
         BgStyle.NOIR
     ),
-    TITANIUM(
-        "Titanium",
-        "Dark graphite sweep and cold silver light",
+    TWILIGHT_SLATE(
+        "Twilight Slate",
+        "Midnight indigo depth with soft muted violet ambient refraction.",
+        BgStyle.AMBIENT
+    ),
+    TITANIUM_MIST(
+        "Titanium Mist",
+        "Brushed dark steel atmosphere with crisp platinum-silver edges.",
         BgStyle.SWEEP
     ),
-    AMBER_DUSK(
-        "Amber Dusk",
-        "Deep charcoal glow with calm warm amber",
-        BgStyle.AMBIENT
+    VOID_CYAN(
+        "Void Cyan",
+        "Pure pitch obsidian with electric ice-cyan and sapphire geometry.",
+        BgStyle.VOID
     )
 }
 
@@ -138,6 +156,12 @@ enum class VoiceTone(val label: String, val pitchShift: Float) {
     WHISPER("Whisper", -0.14f)
 }
 
+enum class PauseSensitivity(val label: String, val silenceMs: Long) {
+    FAST("Fast", 380L),
+    BALANCED("Balanced", 700L),
+    RELAXED("Relaxed", 1150L)
+}
+
 object MemoryCategories {
     val ALL = listOf(
         "Core Identity",
@@ -152,7 +176,8 @@ data class VoiceConfig(
     val speed: Float = 1.0f,
     val pitch: Float = 0.96f,
     val tone: VoiceTone = VoiceTone.GROUNDED,
-    val localeTag: String = "en-IN"
+    val localeTag: String = "en-IN",
+    val pauseSensitivity: PauseSensitivity = PauseSensitivity.BALANCED
 )
 
 data class ChatMessage(
@@ -167,10 +192,16 @@ data class DeviceTelemetry(
     val batteryPercent: Int = 0,
     val isCharging: Boolean = false,
     val mediaVolumePercent: Int = 0,
+    val ringVolumePercent: Int = 0,
     val isOnline: Boolean = true
 )
 
 data class LaunchableApp(
     val label: String,
     val packageName: String
+)
+
+data class ContactEntry(
+    val name: String,
+    val number: String
 )

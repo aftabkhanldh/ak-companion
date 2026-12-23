@@ -6,13 +6,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [MemoryEntity::class, TaskNoteEntity::class],
-    version = 1,
+    entities = [MemoryEntity::class, TaskNoteEntity::class, RoutineEntity::class],
+    version = 2,
     exportSchema = true
 )
 abstract class AkDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun taskNoteDao(): TaskNoteDao
+    abstract fun routineDao(): RoutineDao
 
     companion object {
         @Volatile

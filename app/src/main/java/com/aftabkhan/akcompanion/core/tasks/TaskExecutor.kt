@@ -1,5 +1,6 @@
 package com.aftabkhan.akcompanion.core.tasks
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,6 +17,7 @@ import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.aftabkhan.akcompanion.core.model.ContactEntry
 import com.aftabkhan.akcompanion.core.model.DeviceTelemetry
 import com.aftabkhan.akcompanion.core.model.LaunchableApp
 import java.net.URLEncoder
@@ -25,7 +27,7 @@ class TaskExecutor(private val context: Context) {
 
     private var torchEnabled = false
 
-    fun setAlarm(hour: Int, minute: Int, label: String = "AK Alarm"): String {
+    fun setAlarm(hour: Int, minute: Int, label: String = "RUAK Alarm"): String {
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
             putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
@@ -36,52 +38,73 @@ class TaskExecutor(private val context: Context) {
         return startSafe(intent, "Alarm set for %02d:%02d".format(hour, minute))
     }
 
-    fun setSystemTimer(seconds: Int, label: String = "AK Timer"): String {
+    fun setSystemTimer(seconds: Int, label: String = "RUAK Timer"): String {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, seconds.coerceAtLeast(1))
             putExtra(AlarmClock.EXTRA_MESSAGE, label)
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "Timer set for ${seconds}s")
+        return startSafe(intent, "Timer started (${seconds}s)")
     }
 
-    fun dialOrLookup(input: String): String {
-        val raw = input.trim()
-        if (raw.isEmpty()) return "Enter a contact name or phone number."
-        val isPhone = raw.any { it.isDigit() }
-        val resolved = if (isPhone) raw else lookupContactNumber(raw) ?: raw
-        val intent = Intent(Intent.ACTION_DIAL).apply {
-            data = Uri.parse("tel:${Uri.encode(resolved)}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return startSafe(intent, "Dialer opened for $resolved")
-    }
-
-    private fun lookupContactNumber(nameQuery: String): String? {
+    fun searchContacts(query: String): List<ContactEntry> {
         val granted = ContextCompat.checkSelfPermission(
             context,
-            android.Manifest.permission.READ_CONTACTS
+            Manifest.permission.READ_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return null
+        if (!granted) return emptyList()
 
         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
         )
-        return runCatching {
+        val q = query.trim()
+        val selection = if (q.isNotEmpty()) {
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
+        } else null
+        val args = if (q.isNotEmpty()) arrayOf("%$q%", "%$q%") else null
+
+        val list = mutableListOf<ContactEntry>()
+        runCatching {
             context.contentResolver.query(
                 uri,
                 projection,
-                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
-                arrayOf("%$nameQuery%"),
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(1) else null
+                selection,
+                args,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            )?.use { c ->
+                while (c.moveToNext() && list.size < 40) {
+                    val name = c.getString(0).orEmpty()
+                    val num = c.getString(1).orEmpty()
+                    if (name.isNotBlank() && num.isNotBlank()) list.add(ContactEntry(name, num))
+                }
             }
-        }.getOrNull()
+        }
+        return list.distinctBy { "${it.name}|${it.number.filter(Char::isDigit)}" }
     }
+
+    fun callOrDial(input: String, directCall: Boolean = true): String {
+        val raw = input.trim()
+        if (raw.isEmpty()) return "Enter a name or phone number."
+        val isPhone = raw.any { it.isDigit() }
+        val resolved = if (isPhone) raw else searchContacts(raw).firstOrNull()?.number ?: raw
+
+        val canDirectCall = directCall && ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val intent = Intent(if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL).apply {
+            data = Uri.parse("tel:${Uri.encode(resolved)}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val label = if (canDirectCall) "Calling $resolved" else "Dialer opened for $resolved"
+        return startSafe(intent, label)
+    }
+
+    fun dialOrLookup(input: String): String = callOrDial(input, directCall = false)
 
     fun setTorch(enabled: Boolean): Pair<Boolean, String> {
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -93,9 +116,9 @@ class TaskExecutor(private val context: Context) {
             } ?: return false to "No flash hardware found."
             cm.setTorchMode(camId, enabled)
             torchEnabled = enabled
-            enabled to if (enabled) "Flashlight turned on." else "Flashlight turned off."
+            enabled to if (enabled) "Flashlight on." else "Flashlight off."
         }.getOrElse {
-            torchEnabled to "Could not change flashlight state."
+            torchEnabled to "Could not toggle flashlight."
         }
     }
 
@@ -164,21 +187,28 @@ class TaskExecutor(private val context: Context) {
         val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else 0
 
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val cur = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
-        val max = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 1
+        val mediaCur = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+        val mediaMax = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 1
+        val ringCur = am?.getStreamVolume(AudioManager.STREAM_RING) ?: 0
+        val ringMax = am?.getStreamMaxVolume(AudioManager.STREAM_RING)?.coerceAtLeast(1) ?: 1
         return DeviceTelemetry(
             batteryPercent = pct,
             isCharging = charging,
-            mediaVolumePercent = (cur * 100) / max,
+            mediaVolumePercent = (mediaCur * 100) / mediaMax,
+            ringVolumePercent = (ringCur * 100) / ringMax,
             isOnline = isNetworkConnected()
         )
     }
 
-    fun setMediaVolumePercent(percent: Int): Int {
+    fun setMediaVolumePercent(percent: Int): Int = setStreamVolume(AudioManager.STREAM_MUSIC, percent)
+
+    fun setRingVolumePercent(percent: Int): Int = setStreamVolume(AudioManager.STREAM_RING, percent)
+
+    private fun setStreamVolume(stream: Int, percent: Int): Int {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
         val target = ((percent.coerceIn(0, 100) / 100f) * max).toInt()
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        runCatching { am.setStreamVolume(stream, target, 0) }
         return (target * 100) / max
     }
 
@@ -189,6 +219,7 @@ class TaskExecutor(private val context: Context) {
             } else Intent(Settings.ACTION_WIFI_SETTINGS)
             "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+            "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
             "power" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
             else -> Intent(Settings.ACTION_SETTINGS)
         }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
@@ -203,7 +234,7 @@ class TaskExecutor(private val context: Context) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "Opened search for $q")
+        return startSafe(intent, "Opened browser")
     }
 
     fun openWhatsAppDraft(phone: String, message: String): String {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="chrono_gold">
+<html lang="en" data-theme="chrono_obsidian">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -18,6 +18,11 @@
   <div id="mode-tint-layer" aria-hidden="true"></div>
   <div id="torch-overlay"><button type="button" id="torch-off-btn" class="torch-off-btn">TURN OFF FLASHLIGHT</button></div>
   <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Optional Live Floating Core Orb Preview (toggled in Background & Overlay) -->
+  <button type="button" id="floating-core-orb" aria-label="Summon RUAK">
+    <span class="orb-ring"><span class="orb-core"></span></span>
+  </button>
 
   <!-- CINEMATIC 3.5-SECOND INTRO SPLASH (STRICTLY NO LOADING BAR) -->
   <section id="splash-screen" aria-label="RUAK Intro">
@@ -82,9 +87,9 @@
             </button>
           </header>
 
-          <!-- 2. Centerpiece Kinetic Astrolabe Hero -->
+          <!-- 2. Centerpiece Living Core Hero -->
           <div class="hero-stage">
-            <canvas id="hero-core-canvas" aria-label="Kinetic Astrolabe Core"></canvas>
+            <canvas id="hero-core-canvas" aria-label="RUAK Core"></canvas>
           </div>
 
           <!-- 3. Curved Radial Mode Dial -->
@@ -140,63 +145,180 @@
         </div>
       </section>
 
-      <!-- STUDIO ROUTE -->
+      <!-- STUDIO — SEGMENTED LUXURY HUB (AVATARS | THEMES | VOICE) -->
       <section id="screen-studio" class="screen" aria-label="Studio">
-        <div class="screen-inner">
-          <div><div class="page-title">Studio</div><div class="page-sub">Customize appearance, voice, and environment.</div></div>
-          <div class="sec-label">Morph Avatars</div>
-          <div id="avatar-grid" class="avatar-grid"></div>
-          <div class="sec-label">Environment Themes</div>
-          <div id="theme-list" class="theme-list"></div>
-          <div class="ceramic-panel panel-pad">
-            <div class="sec-label">Voice &amp; Motion</div>
-            <div class="slider-row"><div class="slider-meta"><span>Speed</span><span id="voice-speed-val">1.00x</span></div><input id="voice-speed" class="ruak-slider" type="range" min="0.7" max="1.5" step="0.05" /></div>
-            <div class="slider-row"><div class="slider-meta"><span>Pitch</span><span id="voice-pitch-val">0.96</span></div><input id="voice-pitch" class="ruak-slider" type="range" min="0.7" max="1.3" step="0.02" /></div>
-            <div class="slider-row"><div class="slider-meta"><span>Background Motion</span><span id="bg-intensity-val">90%</span></div><input id="bg-intensity" class="ruak-slider" type="range" min="0" max="100" step="5" /></div>
-            <div class="pill-wrap">
-              <button type="button" class="pill-btn" data-tone="Grounded">Grounded</button>
-              <button type="button" class="pill-btn" data-tone="Calm">Calm</button>
-              <button type="button" class="pill-btn" data-tone="Sharp">Sharp</button>
-              <button type="button" class="pill-btn" data-tone="Whisper">Whisper</button>
+        <div class="studio-frame">
+          <header class="route-header">
+            <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="route-title">STUDIO</div>
+          </header>
+
+          <div class="ceramic-panel segmented-bar" role="tablist" aria-label="Studio sections">
+            <button type="button" class="seg-btn active" role="tab" data-studio-tab="avatars">AVATARS</button>
+            <button type="button" class="seg-btn" role="tab" data-studio-tab="themes">THEMES</button>
+            <button type="button" class="seg-btn" role="tab" data-studio-tab="voice">VOICE</button>
+          </div>
+
+          <!-- A. Full-Width Swipeable Morph Lab Carousel -->
+          <div id="studio-pane-avatars" class="studio-pane active">
+            <div id="avatar-carousel-viewport" class="carousel-viewport">
+              <div id="avatar-carousel-track" class="carousel-track"></div>
             </div>
-            <button type="button" id="test-voice-btn" class="ruak-btn">Test Voice</button>
+            <div class="carousel-rail">
+              <button type="button" id="avatar-prev-btn" class="rail-arrow" aria-label="Previous avatar">&#8249;</button>
+              <div id="avatar-dots" class="rail-dots"></div>
+              <button type="button" id="avatar-next-btn" class="rail-arrow" aria-label="Next avatar">&#8250;</button>
+            </div>
+          </div>
+
+          <!-- B. 2-Column Untruncated Theme Spectrum Cards -->
+          <div id="studio-pane-themes" class="studio-pane">
+            <div id="theme-grid" class="theme-grid"></div>
+          </div>
+
+          <!-- C. Voice & Audio Lab -->
+          <div id="studio-pane-voice" class="studio-pane">
+            <div class="ceramic-panel panel-pad">
+              <div class="slider-row">
+                <div class="slider-meta"><span>Speech Speed</span><span id="voice-speed-val" style="color:var(--accent)">1.00x</span></div>
+                <input id="voice-speed" class="ruak-slider" type="range" min="0.75" max="1.50" step="0.05" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-meta"><span>Voice Pitch</span><span id="voice-pitch-val" style="color:var(--accent)">0.96</span></div>
+                <input id="voice-pitch" class="ruak-slider" type="range" min="0.75" max="1.35" step="0.02" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-meta"><span>Ambient Motion</span><span id="bg-intensity-val" style="color:var(--accent)">90%</span></div>
+                <input id="bg-intensity" class="ruak-slider" type="range" min="0" max="100" step="5" />
+              </div>
+            </div>
+
+            <div class="ceramic-panel panel-pad">
+              <div class="sec-label">Voice Tone</div>
+              <div class="pill-wrap">
+                <button type="button" class="pill-btn" data-tone="Grounded">Grounded</button>
+                <button type="button" class="pill-btn" data-tone="Calm">Calm</button>
+                <button type="button" class="pill-btn" data-tone="Sharp">Sharp</button>
+                <button type="button" class="pill-btn" data-tone="Whisper">Whisper</button>
+              </div>
+
+              <div class="sec-label" style="margin-top:4px">Voice Accent</div>
+              <div class="pill-wrap">
+                <button type="button" class="pill-btn" data-lang="en-IN">English (India)</button>
+                <button type="button" class="pill-btn" data-lang="hi-IN">Hindi / Hinglish</button>
+              </div>
+
+              <div class="sec-label" style="margin-top:4px">Hands-Free Pause Sensitivity</div>
+              <div class="pill-wrap">
+                <button type="button" class="pill-btn" data-pause="Fast">Fast</button>
+                <button type="button" class="pill-btn" data-pause="Balanced">Balanced</button>
+                <button type="button" class="pill-btn" data-pause="Relaxed">Relaxed</button>
+              </div>
+            </div>
+
+            <button type="button" id="test-voice-btn" class="activate-cta">TEST VOICE</button>
           </div>
         </div>
       </section>
 
-      <!-- TASKS ROUTE -->
+      <!-- TASKS & UTILITIES — TELEMETRY + 2-COL 9-TOOL GRID / NOTES / ROUTINES -->
       <section id="screen-tasks" class="screen" aria-label="Tasks">
-        <div class="screen-inner">
-          <div><div class="page-title">Tasks</div><div class="page-sub">Quick actions, timer, notes, and controls.</div></div>
-          <div class="ceramic-panel panel-pad">
-            <div class="sec-label">Alarm &amp; Timer</div>
-            <div id="timer-readout" style="font-family:var(--font-display);font-size:32px;font-weight:600;color:var(--accent)">25:00</div>
-            <div class="pill-wrap">
-              <button type="button" class="pill-btn" data-preset="300">5m</button>
-              <button type="button" class="pill-btn" data-preset="900">15m</button>
-              <button type="button" class="pill-btn" data-preset="1500">25m</button>
-              <button type="button" class="pill-btn" data-preset="3000">50m</button>
+        <div class="screen-inner" id="tasks-hub-view">
+          <header class="route-header">
+            <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="route-title">TASKS</div>
+          </header>
+
+          <!-- Live Telemetry Header Strip -->
+          <div class="ceramic-panel telemetry-strip">
+            <div class="telemetry-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="6" y="4" width="12" height="17"/><path d="M9 2h6"/></svg>
+              <div><div id="tele-batt-lbl" class="tele-lbl">BATTERY</div><div id="tele-batt-val" class="tele-val">--%</div></div>
             </div>
+            <div class="telemetry-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+              <div><div class="tele-lbl">VOLUME</div><div id="tele-vol-val" class="tele-val">68%</div></div>
+            </div>
+            <div id="tele-torch-wrap" class="telemetry-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M8 2h8l-1 6-3 3-3-3z"/><path d="M10 11h4v11h-4z"/></svg>
+              <div><div class="tele-lbl">TORCH</div><div id="tele-torch-val" class="tele-val">OFF</div></div>
+            </div>
+          </div>
+
+          <!-- 2-Column Chamfered 9-Tool Grid -->
+          <div class="tool-grid">
+            <button type="button" class="ceramic-tile tool-tile" data-tool="alarm">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3L2 6M19 3l3 3"/></svg>
+              <div><div class="tool-tile-title">Alarm &amp; Timer</div><div id="tool-timer-sub" class="tool-tile-sub">Countdown</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile" data-tool="dialer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 3 5.2 2 2 0 0 1 5 3h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L9 11a16 16 0 0 0 4 4l1.3-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg>
+              <div><div class="tool-tile-title">Dialer &amp; Calls</div><div class="tool-tile-sub">Contacts &amp; dial</div></div>
+            </button>
+            <button type="button" id="tool-torch-tile" class="ceramic-tile tool-tile">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M8 2h8l-1 6-3 3-3-3z"/><path d="M10 11h4v11h-4z"/></svg>
+              <div><div class="tool-tile-title">Flashlight</div><div id="tool-torch-sub" class="tool-tile-sub">Tap to toggle</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile" data-tool="apps">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+              <div><div class="tool-tile-title">App Launcher</div><div id="tool-apps-sub" class="tool-tile-sub">12 apps</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile" data-nav="notes">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/></svg>
+              <div><div class="tool-tile-title">Notes &amp; Checklists</div><div id="tool-notes-sub" class="tool-tile-sub">Empty</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile" data-tool="controls">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg>
+              <div><div class="tool-tile-title">Device Controls</div><div class="tool-tile-sub">Volume &amp; lock</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile" data-tool="web">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+              <div><div class="tool-tile-title">Web &amp; Search</div><div class="tool-tile-sub">Browser launch</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile" data-tool="messaging">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 5h16v11H8l-4 4z"/></svg>
+              <div><div class="tool-tile-title">Messaging</div><div class="tool-tile-sub">WhatsApp &amp; SMS</div></div>
+            </button>
+            <button type="button" class="ceramic-tile tool-tile full" data-nav="routines">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <div><div class="tool-tile-title">Routines &amp; Reminders</div><div id="tool-routines-sub" class="tool-tile-sub">No routines yet</div></div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dedicated Notes & Checklists View -->
+        <div class="screen-inner" id="notes-view" style="display:none">
+          <div class="page-head">
+            <div class="page-title" style="font-size:21px">Notes &amp; Checklists</div>
+            <button type="button" class="ruak-btn secondary" id="notes-back-btn">Tools</button>
+          </div>
+          <div class="row-gap">
+            <input id="new-task-input" class="ruak-input" placeholder="Add a note or task" />
+            <button type="button" id="add-task-btn" class="ruak-btn">Add</button>
+          </div>
+          <div id="task-list" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+
+        <!-- Dedicated Routines & Reminders View -->
+        <div class="screen-inner" id="routines-view" style="display:none">
+          <div class="page-head">
+            <div class="page-title" style="font-size:21px">Routines &amp; Reminders</div>
+            <button type="button" class="ruak-btn secondary" id="routines-back-btn">Tools</button>
+          </div>
+          <div id="routine-form-wrap" class="ceramic-panel panel-pad" style="display:none">
+            <input id="rtn-title" class="ruak-input" placeholder="Routine name" />
+            <input id="rtn-time" class="ruak-input" placeholder="Time (e.g., 07:30)" />
+            <input id="rtn-action" class="ruak-input" placeholder="Reminder or action preset" />
             <div class="row-gap">
-              <button type="button" id="timer-start-btn" class="ruak-btn" style="flex:1">Start</button>
-              <button type="button" id="timer-reset-btn" class="ruak-btn secondary">Reset</button>
+              <button type="button" id="rtn-cancel-btn" class="ruak-btn secondary" style="flex:1">Cancel</button>
+              <button type="button" id="rtn-save-btn" class="ruak-btn" style="flex:1">Save</button>
             </div>
           </div>
-          <div class="ceramic-panel panel-pad">
-            <div class="row-gap" style="justify-content:space-between"><span class="sec-label">Flashlight</span><button type="button" id="torch-btn" class="ruak-btn secondary">Turn On</button></div>
-          </div>
-          <div class="ceramic-panel panel-pad">
-            <div class="sec-label">App Launcher</div>
-            <div id="app-grid" class="pill-wrap"></div>
-          </div>
-          <div class="ceramic-panel panel-pad">
-            <div class="sec-label">Notes &amp; Checklist</div>
-            <div class="row-gap">
-              <input id="new-task-input" class="ruak-input" placeholder="Add a note or task" />
-              <button type="button" id="add-task-btn" class="ruak-btn">Add</button>
-            </div>
-            <div id="task-list" style="display:flex;flex-direction:column;gap:8px"></div>
-          </div>
+          <div id="routine-list" style="display:flex;flex-direction:column;gap:10px"></div>
         </div>
       </section>
 
@@ -230,11 +352,16 @@
         </div>
       </section>
 
-      <!-- SECONDARY DRAWER ROUTES -->
+      <!-- SECONDARY DRAWER ROUTES (PERMISSIONS, BACKGROUND & OVERLAY, AI SETUP, HISTORY, PREFERENCES) -->
       <section id="screen-module" class="screen" aria-label="Module">
         <div class="screen-inner">
           <div class="page-head">
-            <div><div id="module-eyebrow" class="page-eyebrow">SYSTEM</div><div id="module-title" class="page-title">Settings</div></div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="menu-icon-btn drawer-trigger" aria-label="Open menu">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              </button>
+              <div><div id="module-eyebrow" class="page-eyebrow">SYSTEM</div><div id="module-title" class="page-title" style="font-size:20px">Settings</div></div>
+            </div>
             <button type="button" id="module-home-btn" class="ruak-btn secondary">Home</button>
           </div>
           <div id="module-body" style="display:flex;flex-direction:column;gap:12px"></div>
@@ -266,6 +393,17 @@
       </button>
     </nav>
   </div>
+
+  <!-- TOOL BOTTOM SHEET -->
+  <div id="tool-sheet-backdrop"></div>
+  <aside id="tool-sheet" aria-label="Tool Controls">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <span id="tool-sheet-title" class="sheet-title">Tool</span>
+      <button type="button" id="tool-sheet-close" class="menu-icon-btn" aria-label="Close tool" style="font-size:20px;color:var(--text-secondary);">&times;</button>
+    </div>
+    <div id="tool-sheet-body" style="display:flex;flex-direction:column;gap:12px"></div>
+  </aside>
 
   <!-- CHAT BOTTOM SHEET -->
   <div id="chat-sheet-backdrop"></div>
