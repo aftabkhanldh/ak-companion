@@ -28,7 +28,7 @@ class SpeechController(private val context: Context) {
         onError: (String) -> Unit
     ) {
         if (!isAvailable()) {
-            onError("Speech recognition unavailable on this device.")
+            onError("Voice recognition is unavailable on this device.")
             return
         }
         stop()
@@ -60,12 +60,12 @@ class SpeechController(private val context: Context) {
                 _isListening.value = false
                 _rmsLevel.value = 0f
                 val msg = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH -> "Sunai nahi diya — phir bol."
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Voice input timeout."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission required."
-                    SpeechRecognizer.ERROR_AUDIO -> "Audio capture error."
-                    SpeechRecognizer.ERROR_NETWORK -> "Speech network error."
-                    else -> "Voice input error ($error)"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected. Try again."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+                    SpeechRecognizer.ERROR_AUDIO -> "Audio capture failed."
+                    SpeechRecognizer.ERROR_NETWORK -> "Network error during speech recognition."
+                    else -> "Voice input failed."
                 }
                 onError(msg)
             }
@@ -92,7 +92,7 @@ class SpeechController(private val context: Context) {
 
         runCatching { sr.startListening(intent) }.onFailure {
             _isListening.value = false
-            onError("Could not start recognizer: ${it.message}")
+            onError("Could not start voice recognition.")
         }
     }
 

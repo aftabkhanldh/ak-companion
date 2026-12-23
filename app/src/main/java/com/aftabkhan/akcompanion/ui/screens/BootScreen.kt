@@ -10,13 +10,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -31,22 +32,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aftabkhan.akcompanion.ui.components.AkBatLogo
+import com.aftabkhan.akcompanion.ui.components.AkLogo
+import com.aftabkhan.akcompanion.ui.theme.OxaniumFont
 import com.aftabkhan.akcompanion.ui.theme.akPalette
 import kotlinx.coroutines.delay
 
 @Composable
 fun BootScreen(onComplete: () -> Unit) {
     val palette = akPalette()
-    var status by remember { mutableStateOf("INITIALIZING CORE") }
-    var progress by remember { mutableFloatStateOf(0.08f) }
+    var status by remember { mutableStateOf("Starting") }
+    var progress by remember { mutableFloatStateOf(0.10f) }
 
     val inf = rememberInfiniteTransition(label = "boot_sweep")
     val sweepAngle by inf.animateFloat(
@@ -60,17 +60,17 @@ fun BootScreen(onComplete: () -> Unit) {
     )
 
     LaunchedEffect(Unit) {
-        delay(280); status = "OPTICS ONLINE"; progress = 0.28f
-        delay(320); status = "MEMORY VAULT MOUNTED"; progress = 0.62f
-        delay(320); status = "VOICE CORE STANDBY"; progress = 0.88f
-        delay(320); status = "AK ONLINE"; progress = 1.0f
-        delay(260); onComplete()
+        delay(260); status = "Loading interface"; progress = 0.36f
+        delay(280); status = "Preparing memory"; progress = 0.72f
+        delay(280); status = "Ready"; progress = 1.0f
+        delay(240); onComplete()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF030406))
+            .background(palette.voidBg)
+            .navigationBarsPadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -80,39 +80,34 @@ fun BootScreen(onComplete: () -> Unit) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                modifier = Modifier.size(224.dp),
+                modifier = Modifier.size(196.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val r = size.minDimension * 0.48f
-                    drawCircle(palette.hairline, radius = r, style = Stroke(1.2f))
+                    drawCircle(palette.border, radius = r, style = Stroke(1.0f))
                     rotate(sweepAngle) {
                         drawArc(
-                            color = palette.accent.copy(alpha = 0.78f),
+                            color = palette.accent.copy(alpha = 0.75f),
                             startAngle = -90f,
-                            sweepAngle = 82f,
+                            sweepAngle = 76f,
                             useCenter = false,
                             topLeft = Offset(size.width / 2f - r, size.height / 2f - r),
                             size = Size(r * 2f, r * 2f),
-                            style = Stroke(2f, cap = StrokeCap.Round)
+                            style = Stroke(2f, cap = StrokeCap.Butt)
                         )
                     }
-                    drawCircle(palette.accentSecondary.copy(alpha = 0.14f), radius = r * 0.78f, style = Stroke(1f))
                 }
-                AkBatLogo(
-                    modifier = Modifier
-                        .width(152.dp)
-                        .height(72.dp)
-                )
+                AkLogo(modifier = Modifier.size(104.dp))
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(26.dp))
 
             Text(
-                text = status,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                letterSpacing = 2.6.sp,
+                text = status.uppercase(),
+                fontFamily = OxaniumFont,
+                fontSize = 12.sp,
+                letterSpacing = 2.0.sp,
                 color = palette.textSecondary
             )
 
@@ -120,9 +115,9 @@ fun BootScreen(onComplete: () -> Unit) {
 
             Box(
                 modifier = Modifier
-                    .width(220.dp)
+                    .width(200.dp)
                     .height(2.dp)
-                    .background(Color.White.copy(alpha = 0.10f))
+                    .background(palette.surface)
             ) {
                 Box(
                     modifier = Modifier
@@ -134,15 +129,14 @@ fun BootScreen(onComplete: () -> Unit) {
         }
 
         Text(
-            text = "TAP TO ENTER",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            letterSpacing = 2.2.sp,
-            color = palette.textMuted,
+            text = "TAP TO CONTINUE",
+            fontFamily = OxaniumFont,
+            fontSize = 12.sp,
+            letterSpacing = 1.6.sp,
+            color = palette.textSecondary.copy(alpha = 0.65f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .clickable { onComplete() }
-                .height(64.dp)
+                .padding(bottom = 32.dp)
         )
     }
 }

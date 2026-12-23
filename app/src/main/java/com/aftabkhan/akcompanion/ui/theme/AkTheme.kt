@@ -8,131 +8,193 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.aftabkhan.akcompanion.R
 import com.aftabkhan.akcompanion.core.model.EnvironmentTheme
 
 @Immutable
 data class AkPalette(
-    val voidBg: Color,
-    val baseBg: Color,
-    val elevatedBg: Color,
-    val glassSurface: Color,
-    val hairline: Color,
-    val accent: Color,
-    val accentSecondary: Color,
-    val textPrimary: Color = Color(0xFFEEF2F7),
-    val textSecondary: Color = Color(0xFF98A6B7),
-    val textMuted: Color = Color(0xFF5D6A7A),
-    val ok: Color = Color(0xFF78B79F),
-    val danger: Color = Color(0xFFC96A6A)
+    val voidBg: Color = Color(0xFF000000),
+    val surface: Color = Color(0xFF0C1420),
+    val elevatedSurface: Color = Color(0xFF101B2B),
+    val accent: Color = Color(0xFF5FE1FF),
+    val accentSecondary: Color = Color(0xFF8B7CFF),
+    val warning: Color = Color(0xFFFFB547),
+    val danger: Color = Color(0xFFE06C75),
+    val textPrimary: Color = Color(0xFFEAF6FF),
+    val textSecondary: Color = Color(0xBFEAF6FF), // 75% crisp legible alpha
+    val border: Color = Color(0x335FE1FF) // Primary accent at 20% alpha
 )
 
 fun paletteFor(theme: EnvironmentTheme): AkPalette = when (theme) {
-    EnvironmentTheme.DARK_HOLLYWOOD -> AkPalette(
-        voidBg = Color(0xFF040507),
-        baseBg = Color(0xFF080B10),
-        elevatedBg = Color(0xFF0D1118),
-        glassSurface = Color(0x990A0D12),
-        hairline = Color(0x18D6E2F0),
-        accent = Color(0xFFC49E63),
-        accentSecondary = Color(0xFF8FB2D1)
+    EnvironmentTheme.VOID_CYAN -> AkPalette(
+        voidBg = Color(0xFF000000),
+        surface = Color(0xFF0C1420),
+        elevatedSurface = Color(0xFF111D2D),
+        accent = Color(0xFF5FE1FF),
+        accentSecondary = Color(0xFF8B7CFF),
+        border = Color(0xFF5FE1FF).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.MATRIX_HOLOGRAM -> AkPalette(
-        voidBg = Color(0xFF020505),
-        baseBg = Color(0xFF040E0D),
-        elevatedBg = Color(0xFF071614),
-        glassSurface = Color(0x99050D0D),
-        hairline = Color(0x1A68E8D4),
-        accent = Color(0xFF38E1C8),
-        accentSecondary = Color(0xFF1CA68E)
+    EnvironmentTheme.OBSIDIAN_NOIR -> AkPalette(
+        voidBg = Color(0xFF000000),
+        surface = Color(0xFF0E1117),
+        elevatedSurface = Color(0xFF151923),
+        accent = Color(0xFFC8A872),
+        accentSecondary = Color(0xFF8FAFC9),
+        border = Color(0xFFC8A872).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.OBSIDIAN_GOLD -> AkPalette(
-        voidBg = Color(0xFF050403),
-        baseBg = Color(0xFF0B0906),
-        elevatedBg = Color(0xFF120F0A),
-        glassSurface = Color(0x990C0A07),
-        hairline = Color(0x1AD4AF6E),
-        accent = Color(0xFFD4AF6E),
-        accentSecondary = Color(0xFF8F7446)
+    EnvironmentTheme.CIPHER_GRID -> AkPalette(
+        voidBg = Color(0xFF000404),
+        surface = Color(0xFF081617),
+        elevatedSurface = Color(0xFF0D2122),
+        accent = Color(0xFF39E8CC),
+        accentSecondary = Color(0xFF2B8D9E),
+        border = Color(0xFF39E8CC).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.CYBER_CYAN -> AkPalette(
-        voidBg = Color(0xFF020509),
-        baseBg = Color(0xFF060C14),
-        elevatedBg = Color(0xFF0A1420),
-        glassSurface = Color(0x99060C13),
-        hairline = Color(0x1A67D3F2),
-        accent = Color(0xFF67D3F2),
-        accentSecondary = Color(0xFF3B7EA1)
+    EnvironmentTheme.ECLIPSE_GOLD -> AkPalette(
+        voidBg = Color(0xFF020201),
+        surface = Color(0xFF12100C),
+        elevatedSurface = Color(0xFF1A1711),
+        accent = Color(0xFFDAB56B),
+        accentSecondary = Color(0xFF9C8454),
+        border = Color(0xFFDAB56B).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.TWILIGHT_VIOLET -> AkPalette(
-        voidBg = Color(0xFF040307),
-        baseBg = Color(0xFF0A0712),
-        elevatedBg = Color(0xFF110D1C),
-        glassSurface = Color(0x99090710),
-        hairline = Color(0x1AA792D9),
-        accent = Color(0xFFA792D9),
-        accentSecondary = Color(0xFF6C619C)
+    EnvironmentTheme.TWILIGHT_SLATE -> AkPalette(
+        voidBg = Color(0xFF020105),
+        surface = Color(0xFF100E1B),
+        elevatedSurface = Color(0xFF171428),
+        accent = Color(0xFF9F92FF),
+        accentSecondary = Color(0xFF5D78C9),
+        border = Color(0xFF9F92FF).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.CRIMSON_NOIR -> AkPalette(
-        voidBg = Color(0xFF050304),
-        baseBg = Color(0xFF100708),
-        elevatedBg = Color(0xFF180C0E),
-        glassSurface = Color(0x990D0608),
-        hairline = Color(0x1AC95858),
-        accent = Color(0xFFC95858),
-        accentSecondary = Color(0xFF8C6A6A)
+    EnvironmentTheme.CRIMSON_STEALTH -> AkPalette(
+        voidBg = Color(0xFF030102),
+        surface = Color(0xFF150C0F),
+        elevatedSurface = Color(0xFF1E1115),
+        accent = Color(0xFFD9646A),
+        accentSecondary = Color(0xFF927278),
+        border = Color(0xFFD9646A).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.ASTRAL_STEEL -> AkPalette(
-        voidBg = Color(0xFF040508),
-        baseBg = Color(0xFF0B0E14),
-        elevatedBg = Color(0xFF121720),
-        glassSurface = Color(0x99090C11),
-        hairline = Color(0x1AB8C8DC),
-        accent = Color(0xFFB8C8DC),
-        accentSecondary = Color(0xFF6D7F96)
+    EnvironmentTheme.TITANIUM -> AkPalette(
+        voidBg = Color(0xFF000102),
+        surface = Color(0xFF10141B),
+        elevatedSurface = Color(0xFF171D26),
+        accent = Color(0xFFC2D2E2),
+        accentSecondary = Color(0xFF70829A),
+        border = Color(0xFFC2D2E2).copy(alpha = 0.20f)
     )
-    EnvironmentTheme.SOLAR_AMBER -> AkPalette(
-        voidBg = Color(0xFF050402),
-        baseBg = Color(0xFF100A05),
-        elevatedBg = Color(0xFF171009),
-        glassSurface = Color(0x990D0905),
-        hairline = Color(0x1AD99B52),
-        accent = Color(0xFFD99B52),
-        accentSecondary = Color(0xFF9C6F3E)
+    EnvironmentTheme.AMBER_DUSK -> AkPalette(
+        voidBg = Color(0xFF030200),
+        surface = Color(0xFF15100A),
+        elevatedSurface = Color(0xFF1F170E),
+        accent = Color(0xFFFFB547),
+        accentSecondary = Color(0xFFB87F48),
+        border = Color(0xFFFFB547).copy(alpha = 0.20f)
     )
 }
 
-private val LocalAkPalette = staticCompositionLocalOf { paletteFor(EnvironmentTheme.DARK_HOLLYWOOD) }
+@OptIn(ExperimentalTextApi::class)
+val OxaniumFont = FontFamily(
+    Font(
+        resId = R.font.oxanium_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.oxanium_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.oxanium_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.oxanium_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
+
+@OptIn(ExperimentalTextApi::class)
+val Exo2Font = FontFamily(
+    Font(
+        resId = R.font.exo2_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.exo2_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.exo2_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    )
+)
+
+private val LocalAkPalette = staticCompositionLocalOf { paletteFor(EnvironmentTheme.VOID_CYAN) }
 
 @Composable
 fun akPalette(): AkPalette = LocalAkPalette.current
 
 private val AkTypography = Typography(
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontFamily = OxaniumFont,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
-        letterSpacing = (-0.4).sp
+        letterSpacing = 0.4.sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = OxaniumFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 20.sp,
+        letterSpacing = 0.3.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = OxaniumFont,
         fontWeight = FontWeight.Medium,
-        fontSize = 15.sp
+        fontSize = 16.sp,
+        letterSpacing = 0.2.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = Exo2Font,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 23.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = Exo2Font,
         fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 21.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = OxaniumFont,
+        fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
-        lineHeight = 19.sp
+        letterSpacing = 0.9.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = OxaniumFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        letterSpacing = 1.0.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = OxaniumFont,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        letterSpacing = 1.6.sp
+        fontSize = 12.sp,
+        letterSpacing = 1.0.sp
     )
 )
 
@@ -145,11 +207,16 @@ fun AkTheme(
     val scheme = darkColorScheme(
         primary = palette.accent,
         secondary = palette.accentSecondary,
+        tertiary = palette.warning,
         background = palette.voidBg,
-        surface = palette.elevatedBg,
+        surface = palette.surface,
+        surfaceVariant = palette.elevatedSurface,
         onPrimary = palette.voidBg,
         onBackground = palette.textPrimary,
-        onSurface = palette.textPrimary
+        onSurface = palette.textPrimary,
+        onSurfaceVariant = palette.textSecondary,
+        outline = palette.border,
+        error = palette.danger
     )
 
     CompositionLocalProvider(LocalAkPalette provides palette) {

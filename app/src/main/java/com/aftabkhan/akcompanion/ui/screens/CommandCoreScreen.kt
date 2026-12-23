@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -38,15 +35,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aftabkhan.akcompanion.ui.state.AkUiState
+import com.aftabkhan.akcompanion.ui.theme.AkShapes
+import com.aftabkhan.akcompanion.ui.theme.Exo2Font
+import com.aftabkhan.akcompanion.ui.theme.OxaniumFont
 import com.aftabkhan.akcompanion.ui.theme.akGlassPanel
 import com.aftabkhan.akcompanion.ui.theme.akPalette
 
+/**
+ * Interim cleaned Tasks screen (kept compiling cleanly inside the new docked Scaffold pending Step 2 redesign).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CommandCoreScreen(
@@ -80,209 +82,159 @@ fun CommandCoreScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 14.dp, bottom = 94.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column {
-            Text("TASK EXECUTION", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp, color = palette.textMuted)
-            Text("Command Core", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-            Text("8 native Android Intent & hardware execution modules.", fontSize = 12.sp, color = palette.textMuted)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Tasks", fontFamily = OxaniumFont, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+            Text("Quick actions, timer, notes, and device controls.", fontFamily = Exo2Font, fontSize = 15.sp, color = palette.textSecondary)
         }
 
-        // Telemetry Strip
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TeleBox("BATTERY", "${state.telemetry.batteryPercent}%", if (state.telemetry.isCharging) "CHARGING" else "ACTIVE", Modifier.weight(1f))
-            TeleBox("MEDIA VOL", "${state.telemetry.mediaVolumePercent}%", "AUDIOMANAGER", Modifier.weight(1f))
-            TeleBox("TORCH", if (state.torchEnabled) "ON" else "OFF", "CAMERA FLASH", Modifier.weight(1f))
-        }
-
-        // 01 / Alarm & Focus Timer
-        CommandCard("01", "Alarm & Focus Timer") {
-            Text(state.timerState.formatted, fontFamily = FontFamily.Monospace, fontSize = 30.sp, color = palette.accent)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        CommandCard("Alarm & Timer") {
+            Text(state.timerState.formatted, fontFamily = OxaniumFont, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(300 to "5m", 900 to "15m", 1500 to "25m", 3000 to "50m").forEach { (sec, label) ->
                     PillButton(label, false) { onPresetTimer(sec) }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AkActionBtn(if (state.timerState.isRunning) "PAUSE" else "START", Modifier.weight(1f)) { onToggleTimer() }
-                AkActionBtn("RESET", Modifier.width(90.dp), secondary = true) { onResetTimer() }
+                AkActionBtn(if (state.timerState.isRunning) "Pause" else "Start", Modifier.weight(1f)) { onToggleTimer() }
+                AkActionBtn("Reset", Modifier.width(96.dp), secondary = true) { onResetTimer() }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AkField(alarmHour, { alarmHour = it.filter(Char::isDigit).take(2) }, "HH", Modifier.width(66.dp))
-                Text(":", color = palette.textMuted)
-                AkField(alarmMin, { alarmMin = it.filter(Char::isDigit).take(2) }, "MM", Modifier.width(66.dp))
-                AkActionBtn("SET ALARM", Modifier.weight(1f), secondary = true) {
+                AkField(alarmHour, { alarmHour = it.filter(Char::isDigit).take(2) }, "HH", Modifier.width(68.dp))
+                Text(":", color = palette.textSecondary)
+                AkField(alarmMin, { alarmMin = it.filter(Char::isDigit).take(2) }, "MM", Modifier.width(68.dp))
+                AkActionBtn("Set Alarm", Modifier.weight(1f), secondary = true) {
                     onSetAlarm(alarmHour.toIntOrNull() ?: 7, alarmMin.toIntOrNull() ?: 0)
                 }
             }
         }
 
-        // 02 / Direct Call & 03 / Torch
-        CommandCard("02", "Direct Call / Dialer") {
+        CommandCard("Dialer") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AkField(dialInput, { dialInput = it }, "Name ya phone number", Modifier.weight(1f))
-                AkActionBtn("DIAL", Modifier.width(84.dp)) { onDial(dialInput) }
+                AkField(dialInput, { dialInput = it }, "Name or phone number", Modifier.weight(1f))
+                AkActionBtn("Dial", Modifier.width(86.dp)) { onDial(dialInput) }
             }
-            Spacer(Modifier.height(4.dp))
+        }
+
+        CommandCard("Flashlight") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("03", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = palette.accent)
-                    Text("Flashlight / Torch", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-                }
-                AkActionBtn(if (state.torchEnabled) "TORCH: ON" else "TORCH: OFF", Modifier.width(126.dp), secondary = !state.torchEnabled) {
+                Text(if (state.torchEnabled) "Flashlight is on" else "Flashlight is off", fontFamily = Exo2Font, fontSize = 15.sp, color = palette.textSecondary)
+                AkActionBtn(if (state.torchEnabled) "Turn Off" else "Turn On", Modifier.width(120.dp), secondary = !state.torchEnabled) {
                     onToggleTorch()
                 }
             }
         }
 
-        // 04 / Launch Installed Apps
-        CommandCard("04", "App Launcher (PackageManager)") {
+        CommandCard("App Launcher") {
             val quickNames = listOf("WhatsApp", "YouTube", "Camera", "Spotify", "Maps", "Chrome", "Instagram", "Settings", "Clock")
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 quickNames.forEach { name ->
                     PillButton(name, false) { onLaunchApp(name) }
                 }
             }
-            if (state.installedApps.isNotEmpty()) {
-                Text("${state.installedApps.size} launchable apps indexed", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = palette.textMuted)
-            }
         }
 
-        // 05 / Quick Notes & Task Checklist
-        CommandCard("05", "Quick Notes & Checklist") {
+        CommandCard("Notes & Checklist") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AkField(taskDraft, { taskDraft = it }, "Note ya task likho...", Modifier.weight(1f))
-                AkActionBtn("ADD", Modifier.width(74.dp)) {
+                AkField(taskDraft, { taskDraft = it }, "Add a note or task", Modifier.weight(1f))
+                AkActionBtn("Add", Modifier.width(78.dp)) {
                     if (taskDraft.isNotBlank()) {
                         onAddTask(taskDraft)
                         taskDraft = ""
                     }
                 }
             }
-            state.quickTasks.forEach { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.voidBg.copy(alpha = 0.55f))
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = item.isDone,
-                        onCheckedChange = { onToggleTask(item.id) },
-                        colors = CheckboxDefaults.colors(checkedColor = palette.accent, uncheckedColor = palette.textMuted)
-                    )
-                    Text(
-                        text = item.text,
-                        fontSize = 12.sp,
-                        color = if (item.isDone) palette.textMuted else palette.textPrimary,
-                        textDecoration = if (item.isDone) TextDecoration.LineThrough else null,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        Icons.Outlined.Close,
-                        contentDescription = "Delete",
-                        tint = palette.textMuted,
+            if (state.quickTasks.isEmpty()) {
+                Text(
+                    "No tasks yet. Add your first note above or tell AK.",
+                    fontFamily = Exo2Font,
+                    fontSize = 15.sp,
+                    color = palette.textSecondary
+                )
+            } else {
+                state.quickTasks.forEach { item ->
+                    Row(
                         modifier = Modifier
-                            .size(20.dp)
-                            .clickable { onDeleteTask(item.id) }
-                    )
+                            .fillMaxWidth()
+                            .background(palette.voidBg.copy(alpha = 0.55f))
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = item.isDone,
+                            onCheckedChange = { onToggleTask(item.id) },
+                            colors = CheckboxDefaults.colors(checkedColor = palette.accent, uncheckedColor = palette.textSecondary)
+                        )
+                        Text(
+                            text = item.text,
+                            fontFamily = Exo2Font,
+                            fontSize = 15.sp,
+                            color = if (item.isDone) palette.textSecondary else palette.textPrimary,
+                            textDecoration = if (item.isDone) TextDecoration.LineThrough else null,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Delete",
+                            tint = palette.textSecondary,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clickable { onDeleteTask(item.id) }
+                        )
+                    }
                 }
             }
         }
 
-        // 06 / System Quick Controls
-        CommandCard("06", "System Quick Controls") {
-            Text("MEDIA VOLUME: ${state.telemetry.mediaVolumePercent}%", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = palette.textSecondary)
+        CommandCard("System Controls") {
+            Text("Media Volume: ${state.telemetry.mediaVolumePercent}%", fontFamily = OxaniumFont, fontSize = 12.sp, color = palette.textSecondary)
             Slider(
                 value = state.telemetry.mediaVolumePercent.toFloat(),
                 onValueChange = { onVolumeChange(it.toInt()) },
                 valueRange = 0f..100f,
-                colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent, inactiveTrackColor = palette.hairline)
+                colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent, inactiveTrackColor = palette.border)
             )
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("wifi" to "Wi-Fi", "bluetooth" to "Bluetooth", "display" to "Display", "power" to "Power").forEach { (id, label) ->
                     PillButton(label, false) { onOpenSettingsPanel(id) }
                 }
             }
         }
 
-        // 07 / Web Search & 08 / WhatsApp / SMS Draft
-        CommandCard("07", "Web Search & Messaging Drafts") {
+        CommandCard("Web Search") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AkField(searchDraft, { searchDraft = it }, "Search query ya URL...", Modifier.weight(1f))
-                AkActionBtn("OPEN", Modifier.width(78.dp)) { onWebSearch(searchDraft) }
+                AkField(searchDraft, { searchDraft = it }, "Search query or URL", Modifier.weight(1f))
+                AkActionBtn("Open", Modifier.width(82.dp)) { onWebSearch(searchDraft) }
             }
-            Spacer(Modifier.height(6.dp))
-            Text("08 / WHATSAPP & SMS DRAFT", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.4.sp, color = palette.accent)
-            AkField(msgPhone, { msgPhone = it }, "Phone (optional with country code)", Modifier.fillMaxWidth())
-            AkField(msgBody, { msgBody = it }, "Pre-filled message...", Modifier.fillMaxWidth())
+        }
+
+        CommandCard("Messaging") {
+            AkField(msgPhone, { msgPhone = it }, "Phone number (optional)", Modifier.fillMaxWidth())
+            AkField(msgBody, { msgBody = it }, "Message draft", Modifier.fillMaxWidth())
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AkActionBtn("WHATSAPP", Modifier.weight(1f)) { onWhatsAppDraft(msgPhone, msgBody) }
-                AkActionBtn("SMS DRAFT", Modifier.weight(1f), secondary = true) { onSmsDraft(msgPhone, msgBody) }
-            }
-        }
-
-        if (state.commandLog.isNotEmpty()) {
-            SectionLabel("EXECUTION LOG")
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .akGlassPanel(cornerRadius = 14.dp)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                state.commandLog.take(6).forEach { line ->
-                    Text(line, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = palette.textSecondary)
-                }
+                AkActionBtn("WhatsApp", Modifier.weight(1f)) { onWhatsAppDraft(msgPhone, msgBody) }
+                AkActionBtn("SMS", Modifier.weight(1f), secondary = true) { onSmsDraft(msgPhone, msgBody) }
             }
         }
     }
 }
 
 @Composable
-private fun TeleBox(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
-    val palette = akPalette()
-    Column(
-        modifier = modifier
-            .akGlassPanel(cornerRadius = 14.dp)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(label, fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.2.sp, color = palette.textMuted)
-        Text(value, fontFamily = FontFamily.Monospace, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-        Text(sub, fontFamily = FontFamily.Monospace, fontSize = 8.sp, color = palette.accent)
-    }
-}
-
-@Composable
-private fun CommandCard(index: String, title: String, content: @Composable () -> Unit) {
+private fun CommandCard(title: String, content: @Composable () -> Unit) {
     val palette = akPalette()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .akGlassPanel(cornerRadius = 18.dp)
-            .padding(15.dp),
+            .akGlassPanel(shape = AkShapes.Panel)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(palette.accent.copy(alpha = 0.12f))
-                    .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(index, fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = palette.accent)
-            }
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-        }
+        Text(title, fontFamily = OxaniumFont, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
         content()
     }
 }
@@ -292,14 +244,20 @@ internal fun AkActionBtn(label: String, modifier: Modifier = Modifier, secondary
     val palette = akPalette()
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (secondary) palette.voidBg.copy(alpha = 0.65f) else palette.accent.copy(alpha = 0.16f))
-            .border(1.dp, if (secondary) palette.hairline else palette.accent.copy(alpha = 0.44f), RoundedCornerShape(10.dp))
+            .clip(AkShapes.Control)
+            .background(if (secondary) palette.surface else palette.accent.copy(alpha = 0.16f))
+            .border(0.85.dp, if (secondary) palette.border else palette.accent, AkShapes.Control)
             .clickable { onClick() }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.sp, color = if (secondary) palette.textSecondary else palette.textPrimary)
+        Text(
+            text = label,
+            fontFamily = OxaniumFont,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            color = if (secondary) palette.textSecondary else palette.textPrimary
+        )
     }
 }
 
@@ -309,15 +267,17 @@ internal fun AkField(value: String, onChange: (String) -> Unit, placeholder: Str
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        placeholder = { Text(placeholder, fontSize = 12.sp, color = palette.textMuted) },
+        placeholder = { Text(placeholder, fontFamily = Exo2Font, fontSize = 15.sp, color = palette.textSecondary.copy(alpha = 0.65f)) },
+        textStyle = androidx.compose.ui.text.TextStyle(fontFamily = Exo2Font, fontSize = 15.sp, color = palette.textPrimary),
         singleLine = true,
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = AkShapes.Control,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = palette.accent.copy(alpha = 0.6f),
-            unfocusedBorderColor = palette.hairline,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.border,
             focusedTextColor = palette.textPrimary,
-            unfocusedTextColor = palette.textPrimary
+            unfocusedTextColor = palette.textPrimary,
+            cursorColor = palette.accent
         )
     )
 }

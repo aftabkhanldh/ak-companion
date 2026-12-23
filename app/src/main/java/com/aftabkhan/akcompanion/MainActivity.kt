@@ -13,9 +13,11 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -25,9 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aftabkhan.akcompanion.core.model.AkScreen
@@ -36,10 +36,11 @@ import com.aftabkhan.akcompanion.ui.components.BottomDock
 import com.aftabkhan.akcompanion.ui.screens.ArchitectDossierScreen
 import com.aftabkhan.akcompanion.ui.screens.BootScreen
 import com.aftabkhan.akcompanion.ui.screens.CommandCoreScreen
-import com.aftabkhan.akcompanion.ui.screens.HudScreen
+import com.aftabkhan.akcompanion.ui.screens.HomeScreen
 import com.aftabkhan.akcompanion.ui.screens.MemoryVaultScreen
 import com.aftabkhan.akcompanion.ui.screens.StudioScreen
 import com.aftabkhan.akcompanion.ui.state.AkViewModel
+import com.aftabkhan.akcompanion.ui.theme.AkShapes
 import com.aftabkhan.akcompanion.ui.theme.AkTheme
 import com.aftabkhan.akcompanion.ui.theme.akPalette
 
@@ -108,26 +109,35 @@ private fun AkRootShell(
             .fillMaxSize()
             .background(palette.voidBg)
     ) {
-        // Persistent silky 60fps procedural environment background
+        // Persistent clean atmospheric background (pauses in background)
         AnimatedBackgroundCanvas(
             theme = state.settings.theme,
             intensity = state.settings.bgIntensity,
+            lowPowerMode = state.settings.lowPowerMode,
             modifier = Modifier.fillMaxSize()
         )
 
         if (state.screen == AkScreen.BOOT) {
-            BootScreen(onComplete = { vm.navigate(AkScreen.HUD) })
+            BootScreen(onComplete = { vm.navigate(AkScreen.HOME) })
         } else {
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .systemBarsPadding(),
+                    .statusBarsPadding(),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                bottomBar = {
+                    BottomDock(
+                        current = state.screen,
+                        onSelect = vm::navigate
+                    )
+                },
                 snackbarHost = {
                     SnackbarHost(snackbarHost) { data ->
                         Snackbar(
                             snackbarData = data,
-                            containerColor = palette.elevatedBg.copy(alpha = 0.94f),
+                            shape = AkShapes.Control,
+                            containerColor = palette.elevatedSurface,
                             contentColor = palette.textPrimary
                         )
                     }
@@ -137,32 +147,33 @@ private fun AkRootShell(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .imePadding()
                 ) {
                     Crossfade(
                         targetState = state.screen,
-                        animationSpec = tween(260),
+                        animationSpec = tween(220),
                         label = "ak_screen_crossfade"
                     ) { target ->
                         when (target) {
-                            AkScreen.HUD -> HudScreen(
+                            AkScreen.HOME -> HomeScreen(
                                 state = state,
                                 onModeSelect = vm::selectMode,
                                 onToggleAutoTalk = vm::toggleAutoTalk,
                                 onMicClick = onRequestVoiceInput,
-                                onSendMessage = vm::sendUserMessage,
-                                onOpenDossier = { vm.navigate(AkScreen.DOSSIER) }
+                                onSendMessage = vm::sendUserMessage
                             )
                             AkScreen.STUDIO -> StudioScreen(
                                 state = state,
                                 onSelectAvatar = vm::selectAvatar,
                                 onSelectTheme = vm::selectTheme,
                                 onIntensityChange = vm::updateBgIntensity,
+                                onToggleLowPower = vm::toggleLowPowerMode,
                                 onVoiceConfigChange = vm::updateVoiceConfig,
                                 onTestVoice = vm::testVoice,
                                 onSaveGeminiConfig = vm::saveGeminiConfig,
                                 onClearGeminiKey = vm::clearGeminiKey
                             )
-                            AkScreen.COMMAND -> CommandCoreScreen(
+                            AkScreen.TASKS -> CommandCoreScreen(
                                 state = state,
                                 onPresetTimer = vm::setTimerDuration,
                                 onToggleTimer = vm::toggleTimer,
@@ -191,14 +202,6 @@ private fun AkRootShell(
                             AkScreen.BOOT -> Unit
                         }
                     }
-
-                    BottomDock(
-                        current = state.screen,
-                        onSelect = vm::navigate,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
                 }
             }
         }

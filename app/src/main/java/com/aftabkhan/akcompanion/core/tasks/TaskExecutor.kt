@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -23,7 +25,6 @@ class TaskExecutor(private val context: Context) {
 
     private var torchEnabled = false
 
-    /* 1. Alarm & System Timer */
     fun setAlarm(hour: Int, minute: Int, label: String = "AK Alarm"): String {
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
@@ -32,7 +33,7 @@ class TaskExecutor(private val context: Context) {
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "Alarm intent sent for %02d:%02d".format(hour, minute))
+        return startSafe(intent, "Alarm set for %02d:%02d".format(hour, minute))
     }
 
     fun setSystemTimer(seconds: Int, label: String = "AK Timer"): String {
@@ -42,20 +43,19 @@ class TaskExecutor(private val context: Context) {
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "System timer started (${seconds}s)")
+        return startSafe(intent, "Timer set for ${seconds}s")
     }
 
-    /* 2. Direct Call / Dialer (+ Contact name lookup when READ_CONTACTS granted) */
     fun dialOrLookup(input: String): String {
         val raw = input.trim()
-        if (raw.isEmpty()) return "Number ya naam daalo."
+        if (raw.isEmpty()) return "Enter a contact name or phone number."
         val isPhone = raw.any { it.isDigit() }
         val resolved = if (isPhone) raw else lookupContactNumber(raw) ?: raw
         val intent = Intent(Intent.ACTION_DIAL).apply {
             data = Uri.parse("tel:${Uri.encode(resolved)}")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "Dialer opened: $resolved")
+        return startSafe(intent, "Dialer opened for $resolved")
     }
 
     private fun lookupContactNumber(nameQuery: String): String? {
@@ -83,26 +83,24 @@ class TaskExecutor(private val context: Context) {
         }.getOrNull()
     }
 
-    /* 3. Flashlight / Torch Toggle via CameraManager */
     fun setTorch(enabled: Boolean): Pair<Boolean, String> {
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-            ?: return false to "CameraManager unavailable."
+            ?: return false to "Flashlight unavailable."
         return runCatching {
             val camId = cm.cameraIdList.firstOrNull { id ->
                 cm.getCameraCharacteristics(id)
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: return false to "No flash unit detected."
+            } ?: return false to "No flash hardware found."
             cm.setTorchMode(camId, enabled)
             torchEnabled = enabled
-            enabled to if (enabled) "Torch ON." else "Torch OFF."
+            enabled to if (enabled) "Flashlight turned on." else "Flashlight turned off."
         }.getOrElse {
-            torchEnabled to "Torch error: ${it.message}"
+            torchEnabled to "Could not change flashlight state."
         }
     }
 
     fun isTorchEnabled(): Boolean = torchEnabled
 
-    /* 4. Launch Any Installed App via PackageManager */
     fun getPopularInstalledApps(): List<LaunchableApp> {
         val pm = context.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -134,24 +132,29 @@ class TaskExecutor(private val context: Context) {
         val q = nameOrPkg.trim().lowercase(Locale.ROOT)
         val pm = context.packageManager
 
-        // Direct package match first
         pm.getLaunchIntentForPackage(nameOrPkg.trim())?.let { direct ->
             direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return startSafe(direct, "Launched ${nameOrPkg.trim()}")
+            return startSafe(direct, "Opened ${nameOrPkg.trim()}")
         }
 
-        // Lookup by friendly label
         val match = getPopularInstalledApps().firstOrNull {
             it.label.lowercase(Locale.ROOT).contains(q) || it.packageName.lowercase(Locale.ROOT).contains(q)
-        } ?: return "Installed app nahi mila: $nameOrPkg"
+        } ?: return "App not found: $nameOrPkg"
 
         val intent = pm.getLaunchIntentForPackage(match.packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } ?: return "Could not open ${match.label}"
-        return startSafe(intent, "Launched ${match.label}")
+        return startSafe(intent, "Opened ${match.label}")
     }
 
-    /* 6. System Telemetry & Quick Controls */
+    fun isNetworkConnected(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     fun readTelemetry(): DeviceTelemetry {
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -166,7 +169,8 @@ class TaskExecutor(private val context: Context) {
         return DeviceTelemetry(
             batteryPercent = pct,
             isCharging = charging,
-            mediaVolumePercent = (cur * 100) / max
+            mediaVolumePercent = (cur * 100) / max,
+            isOnline = isNetworkConnected()
         )
     }
 
@@ -191,19 +195,17 @@ class TaskExecutor(private val context: Context) {
         return startSafe(intent, "Opened $kind settings")
     }
 
-    /* 7. Quick Web Search / URL Open */
     fun openWebSearch(queryOrUrl: String): String {
         val q = queryOrUrl.trim()
-        if (q.isEmpty()) return "Query khali hai."
+        if (q.isEmpty()) return "Enter a search query or URL."
         val targetUrl = if (q.startsWith("http://") || q.startsWith("https://")) q
         else "https://www.google.com/search?q=${URLEncoder.encode(q, Charsets.UTF_8.name())}"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "Opened browser: $q")
+        return startSafe(intent, "Opened search for $q")
     }
 
-    /* 8. WhatsApp / SMS Draft */
     fun openWhatsAppDraft(phone: String, message: String): String {
         val digits = phone.filter { it.isDigit() }
         val encoded = URLEncoder.encode(message.trim(), Charsets.UTF_8.name())
@@ -212,7 +214,7 @@ class TaskExecutor(private val context: Context) {
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "WhatsApp draft ready")
+        return startSafe(intent, "WhatsApp draft opened")
     }
 
     fun openSmsDraft(phone: String, message: String): String {
@@ -220,7 +222,7 @@ class TaskExecutor(private val context: Context) {
             putExtra("sms_body", message.trim())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "SMS draft ready")
+        return startSafe(intent, "SMS draft opened")
     }
 
     private fun startSafe(intent: Intent, successMessage: String): String {
@@ -228,7 +230,7 @@ class TaskExecutor(private val context: Context) {
             context.startActivity(intent)
             successMessage
         }.getOrElse {
-            "Action unavailable: ${it.message}"
+            "Action unavailable."
         }
     }
 }

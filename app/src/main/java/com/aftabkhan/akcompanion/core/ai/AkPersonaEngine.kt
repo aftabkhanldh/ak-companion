@@ -16,20 +16,20 @@ object AkPersonaEngine {
         } else ""
 
         val modeInstruction = when (mode) {
-            CompanionMode.YAAR ->
-                "Mode: Yaar. Sharp, casual, real Hinglish (Romanized Hindi + English). Loyal dost energy — calm, zero drama, zero motivational fluff."
-            CompanionMode.SUKOON ->
-                "Mode: Sukoon. Ultra-calm, quiet, grounded presence. Short soothing Hinglish lines. Listen deeply, zero lectures."
-            CompanionMode.NIGHT_OWL ->
-                "Mode: Night Owl. Late-night depth, existential clarity, philosophical realism. Concise nocturnal Hinglish."
+            CompanionMode.COMPANION ->
+                "Mode: Companion. Sharp, casual, real Hinglish (Romanized Hindi + English). Loyal friend energy — calm, grounded, zero drama, zero motivational clichés."
+            CompanionMode.CALM ->
+                "Mode: Calm. Ultra-calm, quiet, grounded presence. Short soothing Hinglish lines. Listen deeply, zero lectures."
+            CompanionMode.NIGHT ->
+                "Mode: Night. Late-night depth, existential clarity, philosophical realism. Concise nocturnal Hinglish."
             CompanionMode.COMMAND ->
                 "Mode: Command. Ultra-crisp execution mode. Direct answers, precision, zero filler."
         }
 
         return """
-            You are AK, a luxury-grade 2050 personal AI companion built for Aftab Khan.
-            Personality: Cold, calm, grounded, razor-sharp, fiercely loyal friend. Natural Romanized Hinglish.
-            Never use sycophantic clichés, cheesy greetings, or hype. Keep responses concise (1-4 sentences).
+            You are AK, a refined futuristic personal AI companion built for Aftab Khan.
+            Personality: Cold, calm, grounded, sharp, loyal friend. Natural Romanized Hinglish.
+            Never use sycophantic clichés, cheesy greetings, or hype. Keep responses concise (1-3 sentences).
             $modeInstruction$memBlock
         """.trimIndent()
     }
@@ -39,17 +39,17 @@ object AkPersonaEngine {
 
         if (Regex("^(hi|hello|hey|sun|oye|yo)\\b").containsMatchIn(low)) {
             return when (mode) {
-                CompanionMode.YAAR -> "Sun raha hoon. Seedha bol kya plan hai."
-                CompanionMode.SUKOON -> "Yahoon. Araam se bol."
-                CompanionMode.NIGHT_OWL -> "Raat apni hai. Bol kya chal raha hai dimag mein."
-                CompanionMode.COMMAND -> "Ready. Instruction do."
+                CompanionMode.COMPANION -> "Sun raha hoon. Seedha bol kya plan hai."
+                CompanionMode.CALM -> "Yahoon. Araam se bol."
+                CompanionMode.NIGHT -> "Raat apni hai. Bol kya chal raha hai dimag mein."
+                CompanionMode.COMMAND -> "Ready. Seedha kaam bata."
             }
         }
 
         if (Regex("(thak|tired|stress|dimag kharab|heavy|low|udaas|neend)").containsMatchIn(low)) {
             return when (mode) {
-                CompanionMode.SUKOON -> "Kuch solve karne ki jaldi nahi hai abhi. Screen thodi der chhod, paani pee, saans settle kar. Main yahin hoon."
-                CompanionMode.NIGHT_OWL -> "Dimag jab bhaari hota hai, tab har thought bada lagta hai. Aaj sirf pause karna bhi kaafi hai."
+                CompanionMode.CALM -> "Kuch solve karne ki jaldi nahi hai abhi. Screen thodi der chhod, paani pee, saans settle kar. Main yahin hoon."
+                CompanionMode.NIGHT -> "Dimag jab bhaari hota hai, tab har thought bada lagta hai. Aaj sirf pause karna bhi kaafi hai."
                 else -> "Overload ho raha hai. Ek kaam kar — 10 min screen se door baith. Phir ek hi cheez uthayenge."
             }
         }
@@ -65,29 +65,29 @@ object AkPersonaEngine {
         }
 
         if (Regex("(project|orbit|archive|aftab)").containsMatchIn(low)) {
-            return "Teen core builds active hain dossier mein: The Aftab Archive, Orbit-AI, aur Aftab Art Blog."
+            return "Teen core projects dossier mein hain: The Aftab Archive, Orbit-AI, aur Aftab Art Blog."
         }
 
         val pool = when (mode) {
-            CompanionMode.YAAR -> listOf(
+            CompanionMode.COMPANION -> listOf(
                 "Samajh gaya. Next move kya rakhna hai?",
-                "Point solid hai. Ise Memory Vault mein pin karoon ya direct action nikalein?",
-                "Noise kam kar aur ek target lock kar. Studio mein Gemini key add karoge to full reasoning khulega."
+                "Point solid hai. Vault mein save karoon ya seedha next step nikalein?",
+                "Noise kam kar aur ek target lock kar. Deep thread chahiye to Studio mein API key add kar dena."
             )
-            CompanionMode.SUKOON -> listOf(
+            CompanionMode.CALM -> listOf(
                 "Sun liya. Har cheez ka jawab aaj hi zaroori nahi.",
                 "Shaant rehna bhi ek move hai. Jab bolna ho, yahin hoon.",
                 "Tez mat bhag. Abhi bas halka reh."
             )
-            CompanionMode.NIGHT_OWL -> listOf(
-                "Aadhi raat ke thoughts raw hote hain. Memory Vault mein likh rakh — kal subah filter karna.",
+            CompanionMode.NIGHT -> listOf(
+                "Aadhi raat ke thoughts raw hote hain. Vault mein likh rakh — kal subah filter karna.",
                 "Sannate mein jo sawaal tikta hai, wahi real hota hai.",
                 "Control us pe rakh jo tere haath mein hai. Baaki sab static noise hai."
             )
             CompanionMode.COMMAND -> listOf(
-                "Offline engine active. Try: \"timer 5 min\", \"torch on\", \"open youtube\", \"note: ...\", ya \"remember: ...\".",
-                "Parsed locally. Gemini key configure karne ke liye Studio kholo.",
-                "Execution core ready — Command Core se 8 modules direct chalenge."
+                "Command ready. Try: \"timer 5 min\", \"torch on\", \"open youtube\", \"note: ...\", ya \"remember: ...\".",
+                "Logged. Full reasoning ke liye Studio mein API key configure karo.",
+                "Ready — Tasks tab se saare quick tools direct chalenge."
             )
         }
         return pool[kotlin.math.abs(userText.length + (System.currentTimeMillis() / 1000L).toInt()) % pool.size]

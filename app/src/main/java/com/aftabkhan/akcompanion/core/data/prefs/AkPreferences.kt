@@ -17,10 +17,11 @@ import kotlinx.coroutines.flow.map
 private val Context.akDataStore by preferencesDataStore(name = "ak_preferences")
 
 data class AkSettingsState(
-    val theme: EnvironmentTheme = EnvironmentTheme.DARK_HOLLYWOOD,
-    val avatar: AvatarType = AvatarType.BAT_MECH_CORE,
-    val mode: CompanionMode = CompanionMode.YAAR,
+    val theme: EnvironmentTheme = EnvironmentTheme.VOID_CYAN,
+    val avatar: AvatarType = AvatarType.RESONATOR,
+    val mode: CompanionMode = CompanionMode.COMPANION,
     val bgIntensity: Float = 0.85f,
+    val lowPowerMode: Boolean = false,
     val autoTalk: Boolean = false,
     val voiceConfig: VoiceConfig = VoiceConfig(),
     val geminiModel: String = "gemini-2.5-flash"
@@ -33,6 +34,7 @@ class AkPreferences(private val context: Context) {
         val AVATAR = stringPreferencesKey("avatar")
         val MODE = stringPreferencesKey("mode")
         val BG_INTENSITY = floatPreferencesKey("bg_intensity")
+        val LOW_POWER_MODE = booleanPreferencesKey("low_power_mode")
         val AUTO_TALK = booleanPreferencesKey("auto_talk")
         val VOICE_SPEED = floatPreferencesKey("voice_speed")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch")
@@ -43,13 +45,11 @@ class AkPreferences(private val context: Context) {
 
     val settingsFlow: Flow<AkSettingsState> = context.akDataStore.data.map { p ->
         AkSettingsState(
-            theme = p[Keys.THEME]?.let { runCatching { EnvironmentTheme.valueOf(it) }.getOrNull() }
-                ?: EnvironmentTheme.DARK_HOLLYWOOD,
-            avatar = p[Keys.AVATAR]?.let { runCatching { AvatarType.valueOf(it) }.getOrNull() }
-                ?: AvatarType.BAT_MECH_CORE,
-            mode = p[Keys.MODE]?.let { runCatching { CompanionMode.valueOf(it) }.getOrNull() }
-                ?: CompanionMode.YAAR,
+            theme = mapTheme(p[Keys.THEME]),
+            avatar = mapAvatar(p[Keys.AVATAR]),
+            mode = mapMode(p[Keys.MODE]),
             bgIntensity = (p[Keys.BG_INTENSITY] ?: 0.85f).coerceIn(0f, 1f),
+            lowPowerMode = p[Keys.LOW_POWER_MODE] ?: false,
             autoTalk = p[Keys.AUTO_TALK] ?: false,
             voiceConfig = VoiceConfig(
                 speed = (p[Keys.VOICE_SPEED] ?: 1.0f).coerceIn(0.7f, 1.5f),
@@ -60,6 +60,39 @@ class AkPreferences(private val context: Context) {
             ),
             geminiModel = p[Keys.GEMINI_MODEL]?.ifBlank { "gemini-2.5-flash" } ?: "gemini-2.5-flash"
         )
+    }
+
+    private fun mapTheme(raw: String?): EnvironmentTheme = when (raw) {
+        "DARK_HOLLYWOOD" -> EnvironmentTheme.OBSIDIAN_NOIR
+        "MATRIX_HOLOGRAM" -> EnvironmentTheme.CIPHER_GRID
+        "OBSIDIAN_GOLD" -> EnvironmentTheme.ECLIPSE_GOLD
+        "CYBER_CYAN" -> EnvironmentTheme.VOID_CYAN
+        "TWILIGHT_VIOLET" -> EnvironmentTheme.TWILIGHT_SLATE
+        "CRIMSON_NOIR" -> EnvironmentTheme.CRIMSON_STEALTH
+        "ASTRAL_STEEL" -> EnvironmentTheme.TITANIUM
+        "SOLAR_AMBER" -> EnvironmentTheme.AMBER_DUSK
+        null -> EnvironmentTheme.VOID_CYAN
+        else -> runCatching { EnvironmentTheme.valueOf(raw) }.getOrDefault(EnvironmentTheme.VOID_CYAN)
+    }
+
+    private fun mapAvatar(raw: String?): AvatarType = when (raw) {
+        "BAT_MECH_CORE" -> AvatarType.BAT
+        "HOLOGRAM_ENTITY" -> AvatarType.HOLOGRAM
+        "SENTIENT_ORB" -> AvatarType.ORB
+        "HOLOGRAPHIC_PRISM" -> AvatarType.PRISM
+        "STEALTH_POD" -> AvatarType.POD
+        "QUANTUM_SINGULARITY" -> AvatarType.SINGULARITY
+        "CHRONOS_HELIX" -> AvatarType.HELIX
+        null -> AvatarType.RESONATOR
+        else -> runCatching { AvatarType.valueOf(raw) }.getOrDefault(AvatarType.RESONATOR)
+    }
+
+    private fun mapMode(raw: String?): CompanionMode = when (raw) {
+        "YAAR" -> CompanionMode.COMPANION
+        "SUKOON" -> CompanionMode.CALM
+        "NIGHT_OWL" -> CompanionMode.NIGHT
+        null -> CompanionMode.COMPANION
+        else -> runCatching { CompanionMode.valueOf(raw) }.getOrDefault(CompanionMode.COMPANION)
     }
 
     suspend fun setTheme(theme: EnvironmentTheme) {
@@ -76,6 +109,10 @@ class AkPreferences(private val context: Context) {
 
     suspend fun setBgIntensity(intensity: Float) {
         context.akDataStore.edit { it[Keys.BG_INTENSITY] = intensity.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setLowPowerMode(enabled: Boolean) {
+        context.akDataStore.edit { it[Keys.LOW_POWER_MODE] = enabled }
     }
 
     suspend fun setAutoTalk(enabled: Boolean) {

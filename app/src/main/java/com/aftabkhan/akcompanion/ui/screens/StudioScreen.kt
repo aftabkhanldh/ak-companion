@@ -10,20 +10,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -47,11 +45,17 @@ import com.aftabkhan.akcompanion.core.model.VoiceState
 import com.aftabkhan.akcompanion.core.model.VoiceTone
 import com.aftabkhan.akcompanion.ui.components.MorphAvatarCanvas
 import com.aftabkhan.akcompanion.ui.state.AkUiState
+import com.aftabkhan.akcompanion.ui.theme.AkShapes
+import com.aftabkhan.akcompanion.ui.theme.Exo2Font
+import com.aftabkhan.akcompanion.ui.theme.OxaniumFont
 import com.aftabkhan.akcompanion.ui.theme.akGlassPanel
 import com.aftabkhan.akcompanion.ui.theme.akPalette
 import com.aftabkhan.akcompanion.ui.theme.paletteFor
 import kotlin.math.roundToInt
 
+/**
+ * Interim cleaned Studio screen (kept compiling inside the new docked Scaffold pending Step 2 redesign).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudioScreen(
@@ -59,6 +63,7 @@ fun StudioScreen(
     onSelectAvatar: (AvatarType) -> Unit,
     onSelectTheme: (EnvironmentTheme) -> Unit,
     onIntensityChange: (Float) -> Unit,
+    onToggleLowPower: () -> Unit,
     onVoiceConfigChange: (VoiceConfig) -> Unit,
     onTestVoice: () -> Unit,
     onSaveGeminiConfig: (String, String) -> Unit,
@@ -73,18 +78,15 @@ fun StudioScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 14.dp, bottom = 94.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Column {
-            Text("STUDIO LAB", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp, color = palette.textMuted)
-            Text("Morph, Environment & Voice", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
-            Text("7 procedural avatars, 8 cinema environments, aur voice calibration.", fontSize = 12.sp, color = palette.textMuted)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Studio", fontFamily = OxaniumFont, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+            Text("Customize appearance, voice, and AI settings.", fontFamily = Exo2Font, fontSize = 15.sp, color = palette.textSecondary)
         }
 
-        // 01 / 7 Morph Avatars Live Preview Strip & Grid
-        SectionLabel("01 / MORPH AVATARS")
+        SectionLabel("Morph Avatars")
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -97,162 +99,138 @@ fun StudioScreen(
                     modifier = Modifier
                         .weight(1f)
                         .akGlassPanel(
-                            cornerRadius = 16.dp,
-                            borderColor = if (selected) palette.accent.copy(alpha = 0.55f) else palette.hairline
+                            shape = AkShapes.Tile,
+                            borderColor = if (selected) palette.accent else palette.border
                         )
                         .clickable { onSelectAvatar(avatar) }
-                        .padding(10.dp),
+                        .padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     MorphAvatarCanvas(
                         avatarType = avatar,
                         voiceState = if (selected) state.voiceState else VoiceState.IDLE,
                         audioLevel = if (selected) state.audioLevel else 0f,
-                        withVisualizerRing = false,
-                        modifier = Modifier.size(84.dp)
+                        lowPowerMode = state.settings.lowPowerMode,
+                        modifier = Modifier.size(82.dp)
                     )
                     Text(
                         text = avatar.displayName,
-                        fontSize = 12.sp,
+                        fontFamily = OxaniumFont,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = palette.textPrimary,
+                        color = if (selected) palette.accent else palette.textPrimary,
                         textAlign = TextAlign.Center
                     )
-                    Text(
-                        text = avatar.tag,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 8.sp,
-                        letterSpacing = 1.2.sp,
-                        color = if (selected) palette.accent else palette.textMuted
-                    )
                 }
             }
         }
 
-        // 02 / Environment Spectrum Themes
-        SectionLabel("02 / ENVIRONMENT SPECTRUM")
+        SectionLabel("Environment Themes")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            EnvironmentTheme.entries.chunked(2).forEach { pair ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { env ->
-                        val p = paletteFor(env)
-                        val selected = state.settings.theme == env
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .akGlassPanel(
-                                    cornerRadius = 14.dp,
-                                    borderColor = if (selected) palette.accent.copy(alpha = 0.55f) else palette.hairline
-                                )
-                                .clickable { onSelectTheme(env) }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Brush.linearGradient(listOf(p.baseBg, p.accent)))
-                                    .border(1.dp, palette.hairline, RoundedCornerShape(8.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(env.displayName, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary, maxLines = 1)
-                                Text(env.desc, fontSize = 9.sp, color = palette.textMuted, maxLines = 1)
-                            }
-                        }
+            EnvironmentTheme.entries.forEach { env ->
+                val p = paletteFor(env)
+                val selected = state.settings.theme == env
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .akGlassPanel(
+                            shape = AkShapes.Control,
+                            borderColor = if (selected) palette.accent else palette.border
+                        )
+                        .clickable { onSelectTheme(env) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(AkShapes.Control)
+                            .background(Brush.linearGradient(listOf(p.surface, p.accent)))
+                            .border(0.8.dp, p.border, AkShapes.Control)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(env.displayName, fontFamily = OxaniumFont, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
+                        Text(env.desc, fontFamily = Exo2Font, fontSize = 13.sp, color = palette.textSecondary)
                     }
                 }
             }
         }
 
-        // 03 / Voice & Background Intensity Lab
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .akGlassPanel(cornerRadius = 18.dp)
+                .akGlassPanel(shape = AkShapes.Panel)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SectionLabel("03 / VOICE & ATMOSPHERE LAB")
-
-            LabeledSlider("SPEECH SPEED", "${"%.2f".format(vc.speed)}x", vc.speed, 0.7f..1.5f) {
+            SectionLabel("Voice & Motion")
+            LabeledSlider("Speed", "${"%.2f".format(vc.speed)}x", vc.speed, 0.7f..1.5f) {
                 onVoiceConfigChange(vc.copy(speed = it))
             }
-            LabeledSlider("PITCH", "%.2f".format(vc.pitch), vc.pitch, 0.7f..1.3f) {
+            LabeledSlider("Pitch", "%.2f".format(vc.pitch), vc.pitch, 0.7f..1.3f) {
                 onVoiceConfigChange(vc.copy(pitch = it))
             }
-            LabeledSlider("BACKGROUND INTENSITY", "${(state.settings.bgIntensity * 100).roundToInt()}%", state.settings.bgIntensity, 0f..1f) {
+            LabeledSlider("Background Motion", "${(state.settings.bgIntensity * 100).roundToInt()}%", state.settings.bgIntensity, 0f..1f) {
                 onIntensityChange(it)
             }
-
-            Text("TONE", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.4.sp, color = palette.textMuted)
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("Low Power Mode", fontFamily = Exo2Font, fontSize = 15.sp, color = palette.textPrimary)
+                Switch(
+                    checked = state.settings.lowPowerMode,
+                    onCheckedChange = { onToggleLowPower() },
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.voidBg, checkedTrackColor = palette.accent)
+                )
+            }
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VoiceTone.entries.forEach { tone ->
-                    PillButton(tone.label, vc.tone == tone) {
-                        onVoiceConfigChange(vc.copy(tone = tone))
-                    }
+                    PillButton(tone.label, vc.tone == tone) { onVoiceConfigChange(vc.copy(tone = tone)) }
                 }
             }
-
-            Text("LOCALE", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.4.sp, color = palette.textMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("en-IN", "hi-IN").forEach { loc ->
-                    PillButton(loc, vc.localeTag == loc) {
-                        onVoiceConfigChange(vc.copy(localeTag = loc))
-                    }
+                    PillButton(loc, vc.localeTag == loc) { onVoiceConfigChange(vc.copy(localeTag = loc)) }
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.accent.copy(alpha = 0.14f))
-                    .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                    .clickable { onTestVoice() }
-                    .padding(vertical = 11.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("TEST VOICE OUTPUT", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.4.sp, color = palette.textPrimary)
-            }
+            AkActionBtn("Test Voice", Modifier.fillMaxWidth()) { onTestVoice() }
         }
 
-        // 04 / Gemini Engine Key (EncryptedSharedPreferences)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .akGlassPanel(cornerRadius = 18.dp)
+                .akGlassPanel(shape = AkShapes.Panel)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                SectionLabel("04 / GEMINI ENGINE KEY")
-                Text(
-                    text = if (state.hasGeminiKey) "ENCRYPTED" else "LOCAL CORE",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    color = if (state.hasGeminiKey) palette.ok else palette.textMuted
-                )
-            }
+            SectionLabel("Advanced")
             Text(
-                "API key EncryptedSharedPreferences ke zariye device Keystore mein safe rehti hai. Blank chhodne pe built-in Hinglish Local Core chalega.",
-                fontSize = 12.sp,
+                "Add your Gemini API key to enable cloud responses. Stored privately on this device.",
+                fontFamily = Exo2Font,
+                fontSize = 15.sp,
                 color = palette.textSecondary
             )
             OutlinedTextField(
                 value = apiKeyInput,
                 onValueChange = { apiKeyInput = it },
-                placeholder = { Text(if (state.hasGeminiKey) "•••••••••••• (saved)" else "AIza...", color = palette.textMuted, fontSize = 12.sp) },
+                placeholder = {
+                    Text(
+                        if (state.hasGeminiKey) "Key saved" else "API key",
+                        fontFamily = Exo2Font,
+                        fontSize = 15.sp,
+                        color = palette.textSecondary
+                    )
+                },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
+                shape = AkShapes.Control,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent.copy(alpha = 0.6f),
-                    unfocusedBorderColor = palette.hairline,
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.border,
                     focusedTextColor = palette.textPrimary,
                     unfocusedTextColor = palette.textPrimary
                 )
@@ -260,44 +238,23 @@ fun StudioScreen(
             OutlinedTextField(
                 value = modelInput,
                 onValueChange = { modelInput = it },
-                label = { Text("Model", fontSize = 11.sp) },
+                label = { Text("Model", fontFamily = OxaniumFont, fontSize = 12.sp) },
                 singleLine = true,
+                shape = AkShapes.Control,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent.copy(alpha = 0.6f),
-                    unfocusedBorderColor = palette.hairline,
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.border,
                     focusedTextColor = palette.textPrimary,
                     unfocusedTextColor = palette.textPrimary
                 )
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.accent.copy(alpha = 0.16f))
-                        .border(1.dp, palette.accent.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
-                        .clickable {
-                            onSaveGeminiConfig(apiKeyInput, modelInput)
-                            apiKeyInput = ""
-                        }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("SAVE", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = palette.textPrimary)
+                AkActionBtn("Save", Modifier.weight(1f)) {
+                    onSaveGeminiConfig(apiKeyInput, modelInput)
+                    apiKeyInput = ""
                 }
-                Box(
-                    modifier = Modifier
-                        .width(92.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.danger.copy(alpha = 0.12f))
-                        .border(1.dp, palette.danger.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .clickable { onClearGeminiKey() }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("CLEAR", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = palette.danger)
-                }
+                AkActionBtn("Clear", Modifier.width(96.dp), secondary = true) { onClearGeminiKey() }
             }
         }
     }
@@ -307,10 +264,11 @@ fun StudioScreen(
 internal fun SectionLabel(text: String) {
     val palette = akPalette()
     Text(
-        text = text,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
-        letterSpacing = 1.8.sp,
+        text = text.uppercase(),
+        fontFamily = OxaniumFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        letterSpacing = 1.4.sp,
         color = palette.textSecondary
     )
 }
@@ -320,16 +278,16 @@ internal fun PillButton(label: String, selected: Boolean, onClick: () -> Unit) {
     val palette = akPalette()
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) palette.accent.copy(alpha = 0.16f) else palette.voidBg.copy(alpha = 0.55f))
-            .border(1.dp, if (selected) palette.accent.copy(alpha = 0.44f) else palette.hairline, RoundedCornerShape(999.dp))
+            .clip(AkShapes.Control)
+            .background(if (selected) palette.accent.copy(alpha = 0.16f) else palette.surface)
+            .border(0.85.dp, if (selected) palette.accent else palette.border, AkShapes.Control)
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontFamily = OxaniumFont,
+            fontSize = 12.sp,
             color = if (selected) palette.accent else palette.textSecondary
         )
     }
@@ -346,8 +304,8 @@ private fun LabeledSlider(
     val palette = akPalette()
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.2.sp, color = palette.textSecondary)
-            Text(valueText, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = palette.accent)
+            Text(label, fontFamily = OxaniumFont, fontSize = 12.sp, color = palette.textSecondary)
+            Text(valueText, fontFamily = OxaniumFont, fontSize = 12.sp, color = palette.accent)
         }
         Slider(
             value = value,
@@ -356,7 +314,7 @@ private fun LabeledSlider(
             colors = SliderDefaults.colors(
                 thumbColor = palette.accent,
                 activeTrackColor = palette.accent,
-                inactiveTrackColor = palette.hairline
+                inactiveTrackColor = palette.border
             )
         )
     }

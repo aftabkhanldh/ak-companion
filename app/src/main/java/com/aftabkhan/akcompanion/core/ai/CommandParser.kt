@@ -71,11 +71,14 @@ object CommandParser {
             return ParsedCommand.Telemetry
         }
 
-        if (Regex("(matrix|hologram)\\s*(mode|theme|world)?").containsMatchIn(low)) {
-            return ParsedCommand.SwitchTheme(EnvironmentTheme.MATRIX_HOLOGRAM)
+        if (Regex("(cipher|cipher grid|grid|hologram)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.CIPHER_GRID)
         }
-        if (Regex("(dark hollywood|hollywood|noir)\\s*(mode|theme)?").containsMatchIn(low)) {
-            return ParsedCommand.SwitchTheme(EnvironmentTheme.DARK_HOLLYWOOD)
+        if (Regex("(obsidian noir|obsidian|noir)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.OBSIDIAN_NOIR)
+        }
+        if (Regex("(void cyan|void|cyan)\\s*(mode|theme)?").containsMatchIn(low)) {
+            return ParsedCommand.SwitchTheme(EnvironmentTheme.VOID_CYAN)
         }
 
         return null

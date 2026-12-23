@@ -2,55 +2,92 @@ package com.aftabkhan.akcompanion.core.model
 
 enum class AkScreen(val label: String) {
     BOOT("Boot"),
-    HUD("HUD"),
+    HOME("Home"),
     STUDIO("Studio"),
-    COMMAND("Tasks"),
+    TASKS("Tasks"),
     VAULT("Vault"),
     DOSSIER("Dossier")
 }
 
 enum class CompanionMode(val label: String, val greeting: String) {
-    YAAR("Yaar", "Bol. Kya scene hai aaj?"),
-    SUKOON("Sukoon", "Shanti se baith. Bolna hai to bol, warna silent reh."),
-    NIGHT_OWL("Night Owl", "Raat gehri hai. Dimag mein jo chal raha hai, seedha rakh."),
-    COMMAND("Command", "Execution channel active. Task batao.")
+    COMPANION("Companion", "Bol. Kya scene hai aaj?"),
+    CALM("Calm", "Shanti se baith. Bolna hai to bol, warna silent reh."),
+    NIGHT("Night", "Raat gehri hai. Dimag mein jo chal raha hai, seedha rakh."),
+    COMMAND("Command", "Ready. Seedha kaam bata.")
 }
 
-enum class AvatarType(val displayName: String, val tag: String) {
-    BAT_MECH_CORE("BAT Mech Core", "DEFAULT"),
-    HOLOGRAM_ENTITY("Hologram Entity", "SCI-FI"),
-    SENTIENT_ORB("Sentient Orb", "OPTIC"),
-    HOLOGRAPHIC_PRISM("Holographic Prism", "CRYSTAL"),
-    STEALTH_POD("Stealth Pod", "RECON"),
-    QUANTUM_SINGULARITY("Quantum Singularity", "VOID"),
-    CHRONOS_HELIX("Chronos Helix", "GYRO")
+enum class AvatarType(val displayName: String) {
+    RESONATOR("Resonator"),
+    BAT("Bat"),
+    HOLOGRAM("Hologram"),
+    ORB("Orb"),
+    PRISM("Prism"),
+    POD("Pod"),
+    SINGULARITY("Singularity"),
+    HELIX("Helix")
 }
 
-enum class EnvironmentTheme(val displayName: String, val desc: String, val bgStyle: BgStyle) {
-    DARK_HOLLYWOOD("Dark Hollywood", "Obsidian mist, moonlight rays, bronze rim", BgStyle.HOLLYWOOD),
-    MATRIX_HOLOGRAM("Matrix Hologram", "Encrypted streams, 3D holo floor, scanlines", BgStyle.MATRIX),
-    OBSIDIAN_GOLD("Obsidian Gold", "Matte onyx & antique brass dust", BgStyle.MIST),
-    CYBER_CYAN("Cyber Cyan", "Stealth navy & cold coordinate rays", BgStyle.RADAR),
-    TWILIGHT_VIOLET("Twilight Violet", "Nocturnal plum haze & moonlight calm", BgStyle.MIST),
-    CRIMSON_NOIR("Crimson Noir", "Dark slate & low ember flare", BgStyle.HOLLYWOOD),
-    ASTRAL_STEEL("Astral Steel", "Brushed titanium & starlight sweep", BgStyle.STARFIELD),
-    SOLAR_AMBER("Solar Amber", "Warm charcoal & calm amber glow", BgStyle.MIST)
+enum class EnvironmentTheme(
+    val displayName: String,
+    val desc: String,
+    val bgStyle: BgStyle
+) {
+    OBSIDIAN_NOIR(
+        "Obsidian Noir",
+        "Matte obsidian depth with silver-bronze light",
+        BgStyle.NOIR
+    ),
+    CIPHER_GRID(
+        "Cipher Grid",
+        "Holographic horizon grid and depth streams",
+        BgStyle.CIPHER
+    ),
+    VOID_CYAN(
+        "Void Cyan",
+        "Pure OLED black, ice cyan and deep violet",
+        BgStyle.VOID
+    ),
+    ECLIPSE_GOLD(
+        "Eclipse Gold",
+        "Deep charcoal with antique gold rim light",
+        BgStyle.AMBIENT
+    ),
+    TWILIGHT_SLATE(
+        "Twilight Slate",
+        "Midnight indigo haze and muted violet",
+        BgStyle.AMBIENT
+    ),
+    CRIMSON_STEALTH(
+        "Crimson Stealth",
+        "Obsidian slate with muted crimson horizon",
+        BgStyle.NOIR
+    ),
+    TITANIUM(
+        "Titanium",
+        "Dark graphite sweep and cold silver light",
+        BgStyle.SWEEP
+    ),
+    AMBER_DUSK(
+        "Amber Dusk",
+        "Deep charcoal glow with calm warm amber",
+        BgStyle.AMBIENT
+    )
 }
 
 enum class BgStyle {
-    HOLLYWOOD,
-    MATRIX,
-    MIST,
-    RADAR,
-    STARFIELD
+    VOID,
+    NOIR,
+    CIPHER,
+    AMBIENT,
+    SWEEP
 }
 
-enum class VoiceState {
-    IDLE,
-    LISTENING,
-    THINKING,
-    SPEAKING,
-    SUKOON
+enum class VoiceState(val displayLabel: String) {
+    IDLE("Ready"),
+    LISTENING("Listening"),
+    THINKING("Thinking"),
+    SPEAKING("Speaking"),
+    CALM("Calm")
 }
 
 enum class VoiceTone(val label: String, val pitchShift: Float) {
@@ -82,14 +119,14 @@ data class ChatMessage(
     val fromUser: Boolean,
     val text: String,
     val mode: CompanionMode,
-    val source: String = "",
     val timestamp: String
 )
 
 data class DeviceTelemetry(
     val batteryPercent: Int = 0,
     val isCharging: Boolean = false,
-    val mediaVolumePercent: Int = 0
+    val mediaVolumePercent: Int = 0,
+    val isOnline: Boolean = true
 )
 
 data class LaunchableApp(

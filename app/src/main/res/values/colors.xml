@@ -1,4 +1,4 @@
 <resources>
-    <color name="ak_void">#FF050608</color>
-    <color name="ak_bronze">#FFC49E63</color>
+    <color name="ak_void">#FF000000</color>
+    <color name="ak_cyan">#FF5FE1FF</color>
 </resources>
