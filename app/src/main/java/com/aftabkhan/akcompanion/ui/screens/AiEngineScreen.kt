@@ -334,7 +334,8 @@ private fun GeminiDirectSection(
     var customModel by remember(state.settings.geminiModel) { mutableStateOf(state.settings.geminiModel) }
 
     val modelPool = remember(state.settings.cachedGeminiModels) {
-        (state.settings.cachedGeminiModels + listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"))
+        (state.settings.cachedGeminiModels + com.aftabkhan.akcompanion.core.ai.GeminiClient.FALLBACK_CHAIN)
+            .filterNot { com.aftabkhan.akcompanion.core.ai.GeminiClient.isExcludedOrDeadChatModel(it) }
             .distinct()
     }
 
@@ -364,7 +365,7 @@ private fun GeminiDirectSection(
 
         if (state.geminiKeyEntries.isEmpty()) {
             Text(
-                "No Gemini keys saved yet. Add up to 5 keys for instant failover when rate limits hit.",
+                "No Gemini keys saved yet. Add up to 10 keys for shared Chat & Studio Voice failover.",
                 fontFamily = Exo2Font,
                 fontSize = 13.5.sp,
                 color = palette.textSecondary

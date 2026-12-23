@@ -43,9 +43,9 @@ object AkPersonaEngine {
         }
 
         val speakInstruction = if (voiceLocaleTag.startsWith("hi", ignoreCase = true)) {
-            "In the \"speak\" field, write natural everyday spoken Hindi in clean Devanagari script (e.g., \"टॉर्च ऑन कर दी, अफ़ताब।\", \"दस मिनट का टाइमर लगा दिया है।\") so Android Hindi neural TTS pronounces every word naturally. Never use stiff textbook Sanskritized Hindi."
+            "In the \"speak\" field, write pure natural conversational Devanagari Hindi with commas and periods for smooth breathing pauses. Phonetically transliterate everyday English words into Devanagari inside \"speak\" (for example: टॉर्च, टाइमर, लॉक, ब्रो, ओके, वॉल्यूम, नोट्स, अलार्म, वॉट्सऐप) so Hindi neural TTS keeps one seamless natural Indian accent with zero robotic tone or English glitches. Never use emojis, markdown, or stiff textbook Sanskritized Hindi. Keep \"reply\" on screen in crisp Romanized Hinglish."
         } else {
-            "In the \"speak\" field, write clean natural spoken Hinglish/English with zero markdown, bullets, or symbols."
+            "In the \"speak\" field, write clean natural spoken Hinglish/English with commas for breathing pauses and zero emojis, markdown, bullets, or symbols."
         }
 
         return """

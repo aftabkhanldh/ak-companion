@@ -180,12 +180,36 @@ object MemoryCategories {
     }
 }
 
+enum class VoiceEngineMode(val label: String) {
+    GEMINI_STUDIO("GEMINI STUDIO"),
+    NATIVE_NEURAL("NATIVE NEURAL")
+}
+
+enum class GeminiStudioVoice(val voiceName: String, val roleLabel: String) {
+    PUCK("Puck", "Natural Casual Male"),
+    CHARON("Charon", "Deep Grounded Male"),
+    FENRIR("Fenrir", "Bold Sharp Male"),
+    AOEDE("Aoede", "Warm Natural Female"),
+    KORE("Kore", "Calm Soft Female")
+}
+
+data class DeviceVoiceInfo(
+    val id: String,
+    val displayLabel: String,
+    val localeTag: String,
+    val isNetwork: Boolean,
+    val quality: Int
+)
+
 data class VoiceConfig(
-    val speed: Float = 1.0f,
-    val pitch: Float = 0.96f,
+    val speed: Float = 0.98f,
+    val pitch: Float = 1.00f,
     val tone: VoiceTone = VoiceTone.GROUNDED,
     val localeTag: String = "hi-IN",
-    val pauseSensitivity: PauseSensitivity = PauseSensitivity.BALANCED
+    val pauseSensitivity: PauseSensitivity = PauseSensitivity.BALANCED,
+    val engineMode: VoiceEngineMode = VoiceEngineMode.GEMINI_STUDIO,
+    val studioVoice: GeminiStudioVoice = GeminiStudioVoice.PUCK,
+    val preferredDeviceVoice: String = ""
 )
 
 enum class AiProviderType(val label: String) {

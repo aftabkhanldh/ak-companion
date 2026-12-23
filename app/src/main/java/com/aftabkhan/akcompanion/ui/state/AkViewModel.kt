@@ -29,6 +29,14 @@ import com.aftabkhan.akcompanion.core.model.ChatMessage
 import com.aftabkhan.akcompanion.core.model.CompanionMode
 import com.aftabkhan.akcompanion.core.model.ContactEntry
 import com.aftabkhan.akcompanion.core.model.DeviceTelemetry
+import com.aftabkhan.akcompanion.core.model.DeviceVoiceInfo
+import com.aftabkhan.akcompanion.core.model.VoiceEngineMode
+import com.aftabkhan.akcompanion.core.system.OverlayAction
+import com.aftabkhan.akcompanion.core.system.RuakRuntimeBus
+import com.aftabkhan.akcompanion.core.voice.GeminiStudioTtsPlayer
+import com.aftabkhan.akcompanion.core.voice.RuakWakeWordEngine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.aftabkhan.akcompanion.core.model.EnvironmentTheme
 import com.aftabkhan.akcompanion.core.model.GeminiKeyEntry
 import com.aftabkhan.akcompanion.core.model.LaunchableApp
@@ -92,6 +100,9 @@ data class AkUiState(
     val permissions: PermissionsSnapshot = PermissionsSnapshot(),
     val installedApps: List<LaunchableApp> = emptyList(),
     val torchEnabled: Boolean = false,
+    val isWakeWordReady: Boolean = false,
+    val lastVoiceOutputLabel: String = "",
+    val availableDeviceVoices: List<DeviceVoiceInfo> = emptyList(),
     val timerState: FocusTimerState = FocusTimerState(),
     val toastMessage: String? = null
 )
@@ -102,6 +113,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     private val thirdParty = ThirdPartyApiClient()
     private val speech = SpeechController(app)
     private val tts = TtsController(app)
+    private val studioTts = GeminiStudioTtsPlayer()
     private val focusTimer = FocusTimerController(viewModelScope)
 
     private var activeSessionId: String = "ses_${UUID.randomUUID()}"
@@ -170,6 +182,41 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch {
             speech.rmsLevel.collect { rms ->
                 _uiState.update { it.copy(audioLevel = rms) }
+                RuakRuntimeBus.setOrbAudioLevel(rms)
+            }
+        }
+        viewModelScope.launch {
+            tts.availableVoices.collect { list ->
+                _uiState.update { it.copy(availableDeviceVoices = list) }
+            }
+        }
+        viewModelScope.launch {
+            RuakRuntimeBus.wakeReady.collect { ready ->
+                _uiState.update { it.copy(isWakeWordReady = ready) }
+            }
+        }
+        viewModelScope.launch {
+            _uiState.map { it.voiceState }.distinctUntilChanged().collect { vs ->
+                RuakRuntimeBus.setOrbState(vs)
+                RuakRuntimeBus.setWakePausedForAppVoice(vs != VoiceState.IDLE && vs != VoiceState.CALM)
+            }
+        }
+        viewModelScope.launch {
+            RuakRuntimeBus.wakeEvents.collect { ev ->
+                handleWakeTrigger(ev.commandAfterWake)
+            }
+        }
+        viewModelScope.launch {
+            RuakRuntimeBus.overlayActionEvents.collect { act ->
+                when (act) {
+                    OverlayAction.MIC -> {
+                        _uiState.update { it.copy(screen = AkScreen.HOME, activeRoute = AkRoute.HOME_HUD) }
+                        interruptAndListen()
+                    }
+                    OverlayAction.TORCH -> _uiState.update { it.copy(torchEnabled = app.taskExecutor.isTorchEnabled()) }
+                    OverlayAction.HIDE_ORB -> viewModelScope.launch { app.preferences.setFloatingOverlayEnabled(false) }
+                    else -> Unit
+                }
             }
         }
         viewModelScope.launch {
@@ -312,7 +359,8 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     fun updateVoiceConfig(config: VoiceConfig) {
         viewModelScope.launch { app.preferences.setVoiceConfig(config) }
-        tts.selectBestVoice(config.localeTag)
+        tts.refreshDeviceVoices(config.localeTag)
+        tts.selectBestVoice(config.localeTag, config.preferredDeviceVoice)
     }
 
     fun toggleAutoTalk() {
@@ -322,6 +370,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             autoTalkLoopJob?.cancel()
             speech.stop()
             tts.stop()
+            studioTts.stop()
             resetIdleState()
         }
         showToast(if (next) "Hands-Free enabled" else "Hands-Free disabled")
@@ -331,7 +380,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun toggleBackgroundService() {
         val next = !_uiState.value.settings.bgServiceEnabled
         if (next) {
-            val ok = RuakForegroundService.start(app)
+            val ok = RuakForegroundService.start(app, enableWakeWord = _uiState.value.settings.wakeWordEnabled)
             if (ok) {
                 viewModelScope.launch { app.preferences.setBgServiceEnabled(true) }
                 showToast("Background service started")
@@ -341,8 +390,53 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             }
         } else {
             RuakForegroundService.stop(app)
-            viewModelScope.launch { app.preferences.setBgServiceEnabled(false) }
+            viewModelScope.launch {
+                app.preferences.setBgServiceEnabled(false)
+                app.preferences.setWakeWordEnabled(false)
+            }
             showToast("Background service stopped")
+        }
+    }
+
+    fun toggleWakeWord() {
+        val next = !_uiState.value.settings.wakeWordEnabled
+        if (next) {
+            if (!SystemAccessHelper.snapshot(app).microphone) {
+                showToast("Grant Microphone permission first")
+                return
+            }
+            val ok = RuakForegroundService.start(app, enableWakeWord = true)
+            if (ok) {
+                viewModelScope.launch {
+                    app.preferences.setBgServiceEnabled(true)
+                    app.preferences.setWakeWordEnabled(true)
+                }
+                showToast("Always-On Wake Word active")
+            } else {
+                showToast("Unable to start wake word listener. Check Battery & Notification settings.")
+            }
+        } else {
+            viewModelScope.launch { app.preferences.setWakeWordEnabled(false) }
+            if (_uiState.value.settings.bgServiceEnabled) {
+                RuakForegroundService.start(app, enableWakeWord = false)
+            } else {
+                RuakForegroundService.stop(app)
+            }
+            showToast("Wake word paused")
+        }
+    }
+
+    fun handleWakeTrigger(commandAfterWake: String?) {
+        _uiState.update { it.copy(screen = AkScreen.HOME, activeRoute = AkRoute.HOME_HUD) }
+        val cmd = commandAfterWake?.trim().orEmpty()
+        if (cmd.isNotEmpty()) {
+            sendUserMessage(cmd, fromVoice = true)
+        } else {
+            autoTalkLoopJob?.cancel()
+            val token = ++voiceTurnToken
+            val (replyText, speakText) = RuakWakeWordEngine.instantWakeReply()
+            appendChat(fromUser = false, text = replyText, mode = _uiState.value.settings.mode)
+            speakResponse(replyText, speakText, token, listenAfterDone = true)
         }
     }
 
@@ -514,21 +608,27 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         }
         _uiState.update { it.copy(isFetchingModels = true) }
         viewModelScope.launch {
-            val res = gemini.discoverModels(key)
-            res.onSuccess { list ->
+            val res = gemini.discoverModelsWithTts(key)
+            res.onSuccess { disc ->
+                val list = disc.chatModels
                 app.preferences.setCachedGeminiModels(list)
+                if (disc.ttsModels.isNotEmpty()) {
+                    app.preferences.setCachedTtsModels(disc.ttsModels)
+                    app.preferences.setActiveTtsModel(disc.ttsModels.first())
+                }
                 val current = GeminiClient.normalizeModelId(_uiState.value.settings.geminiModel)
-                if (list.isNotEmpty() && current !in list) {
+                if (list.isNotEmpty() && (current !in list || GeminiClient.isExcludedOrDeadChatModel(current))) {
                     app.preferences.setGeminiModel(list.first())
                 }
+                val ttsNote = if (disc.ttsModels.isNotEmpty()) " • ${disc.ttsModels.size} voice model" else ""
                 _uiState.update {
                     it.copy(
                         isFetchingModels = false,
                         aiConnectionStatus = "CONNECTED",
-                        aiConnectionDetail = "${list.size} live Gemini models discovered"
+                        aiConnectionDetail = "${list.size} live chat models discovered$ttsNote"
                     )
                 }
-                showToast("${list.size} live Gemini models loaded")
+                showToast("${list.size} live Gemini models loaded$ttsNote")
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -552,6 +652,10 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             val res = gemini.testConnection(key, model, keyId = matchingKeyId)
             if (res.discoveredModels.isNotEmpty()) {
                 app.preferences.setCachedGeminiModels(res.discoveredModels)
+            }
+            if (res.discoveredTtsModels.isNotEmpty()) {
+                app.preferences.setCachedTtsModels(res.discoveredTtsModels)
+                app.preferences.setActiveTtsModel(res.discoveredTtsModels.first())
             }
             if (res.ok && res.modelUsed != _uiState.value.settings.geminiModel) {
                 app.preferences.setGeminiModel(res.modelUsed)
@@ -855,8 +959,8 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun testVoice() {
         val isHi = _uiState.value.settings.voiceConfig.localeTag.startsWith("hi", true)
         speakResponse(
-            displayReply = "RUAK voice calibrated. Tone aur speed bilkul set hain, Aftab.",
-            spokenText = if (isHi) "रुआक वॉइस कैलिब्रेट हो गई है। टोन और स्पीड बिल्कुल सेट हैं, अफ़ताब।" else "RUAK voice calibrated. Tone and speed are ready."
+            displayReply = "Haan Aftab, awaaz bilkul clear aa rahi hai. Bol kya scene hai?",
+            spokenText = if (isHi) "हाँ अफ़ताब, आवाज़ बिल्कुल क्लियर आ रही है। बोल, क्या सीन है?" else "Hey Aftab, voice is clear and ready. What's the plan?"
         )
     }
 
@@ -867,6 +971,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         autoTalkLoopJob?.cancel()
         voiceTurnToken++
         tts.stop()
+        studioTts.stop()
         speech.stop()
         consecutiveSilentRetries = 0
         startListeningInternal(voiceTurnToken)
@@ -889,6 +994,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         autoTalkLoopJob?.cancel()
         voiceTurnToken++
         tts.stop()
+        studioTts.stop()
         consecutiveSilentRetries = 0
         startListeningInternal(voiceTurnToken)
     }
@@ -1056,6 +1162,12 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
                     cachedModels = s.cachedGeminiModels,
                     onModelAutoHealed = { newModel ->
                         viewModelScope.launch { app.preferences.setGeminiModel(newModel) }
+                    },
+                    onModelPruned = { deadModel ->
+                        viewModelScope.launch {
+                            val nextList = _uiState.value.settings.cachedGeminiModels.filterNot { it == deadModel }
+                            app.preferences.setCachedGeminiModels(nextList)
+                        }
                     }
                 )
             }
@@ -1200,21 +1312,69 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         }
     }
 
-    private fun speakResponse(displayReply: String, spokenText: String? = null, token: Int = voiceTurnToken) {
+    private fun speakResponse(
+        displayReply: String,
+        spokenText: String? = null,
+        token: Int = voiceTurnToken,
+        listenAfterDone: Boolean = false
+    ) {
+        tts.stop()
+        studioTts.stop()
         _uiState.update { it.copy(voiceState = VoiceState.SPEAKING) }
-        tts.speak(displayReply, spokenText, _uiState.value.settings.voiceConfig) {
-            if (token != voiceTurnToken) return@speak
-            resetIdleState()
-            if (_uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME) {
-                autoTalkLoopJob?.cancel()
-                autoTalkLoopJob = viewModelScope.launch {
-                    // 350ms echo-decay guard before re-opening microphone
-                    delay(350L)
-                    if (token == voiceTurnToken && _uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME) {
-                        startListeningInternal(token)
+
+        val vc = _uiState.value.settings.voiceConfig
+        val gemKeys = app.secureKeyStore.getGeminiKeys()
+        val finishTurn: () -> Unit = {
+            if (token == voiceTurnToken) {
+                RuakRuntimeBus.setOrbAudioLevel(0f)
+                resetIdleState()
+                val shouldListen = listenAfterDone || (_uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME)
+                if (shouldListen) {
+                    autoTalkLoopJob?.cancel()
+                    autoTalkLoopJob = viewModelScope.launch {
+                        // 350ms echo-decay guard before re-opening microphone
+                        delay(350L)
+                        if (token == voiceTurnToken && (listenAfterDone || (_uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME))) {
+                            startListeningInternal(token)
+                        }
                     }
                 }
             }
+        }
+
+        if (vc.engineMode == VoiceEngineMode.GEMINI_STUDIO && gemKeys.isNotEmpty()) {
+            val rawForStudio = if (vc.localeTag.startsWith("hi", true) && !spokenText.isNullOrBlank()) spokenText else displayReply
+            val s = _uiState.value.settings
+            viewModelScope.launch {
+                val res = gemini.synthesizeSpeech(
+                    keys = gemKeys,
+                    ttsModel = s.activeTtsModel,
+                    cachedTtsModels = s.cachedTtsModels,
+                    textToSpeak = rawForStudio,
+                    voiceName = vc.studioVoice.voiceName
+                )
+                if (token != voiceTurnToken) return@launch
+                res.onSuccess { audio ->
+                    refreshKeyHealthBadges()
+                    _uiState.update { it.copy(lastVoiceOutputLabel = "Output • Gemini Studio (${audio.voiceName})") }
+                    studioTts.playPcmBase64(
+                        base64Data = audio.base64Pcm,
+                        mimeType = audio.mimeType,
+                        onLevel = { lvl ->
+                            _uiState.update { it.copy(audioLevel = lvl) }
+                            RuakRuntimeBus.setOrbAudioLevel(lvl)
+                        },
+                        onComplete = finishTurn
+                    )
+                }.onFailure {
+                    refreshKeyHealthBadges()
+                    _uiState.update { it.copy(lastVoiceOutputLabel = "Fallback • Google Neural ${vc.localeTag}") }
+                    tts.speak(displayReply, spokenText, vc, finishTurn)
+                }
+            }
+        } else {
+            _uiState.update { it.copy(lastVoiceOutputLabel = "Output • Google Neural ${vc.localeTag}") }
+            tts.speak(displayReply, spokenText, vc, finishTurn)
         }
     }
 
@@ -1348,6 +1508,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     override fun onCleared() {
         autoTalkLoopJob?.cancel()
+        studioTts.release()
         speech.release()
         tts.release()
         super.onCleared()

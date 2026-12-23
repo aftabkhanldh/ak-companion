@@ -20,10 +20,24 @@
   <div id="toast" role="status" aria-live="polite"></div>
   <input id="import-json-input" type="file" accept=".json,application/json" style="display:none" />
 
-  <!-- Optional Live Floating Core Orb Preview -->
+  <!-- Live Futuristic Floating Chrono-Core Orb -->
   <button type="button" id="floating-core-orb" aria-label="Summon RUAK">
-    <span class="orb-ring"><span class="orb-core"></span></span>
+    <span class="orb-halo"></span>
+    <span class="orb-gyro-outer"></span>
+    <span class="orb-gyro-inner"></span>
+    <img src="./web-preview/assets/ar-logo.png" alt="" class="orb-ar-logo" />
   </button>
+  <div id="orb-quick-pill" aria-label="Quick Actions">
+    <button type="button" data-orb-act="mic" style="color:var(--accent)">MIC</button>
+    <span class="orb-div"></span>
+    <button type="button" data-orb-act="torch">TORCH</button>
+    <span class="orb-div"></span>
+    <button type="button" data-orb-act="lock">LOCK</button>
+    <span class="orb-div"></span>
+    <button type="button" data-orb-act="open">OPEN</button>
+    <span class="orb-div"></span>
+    <button type="button" data-orb-act="hide" style="color:#ff7a7a">HIDE</button>
+  </div>
 
   <!-- CINEMATIC 3.5-SECOND INTRO SPLASH (STRICTLY NO LOADING BAR) -->
   <section id="splash-screen" aria-label="RUAK Intro">
@@ -81,10 +95,13 @@
               <img src="./web-preview/assets/ar-logo.png" alt="RUAK emblem" class="brand-ar-mark" />
               <span class="brand-ruak-title">RUAK</span>
             </div>
-            <button type="button" id="status-capsule" class="status-capsule key-required">
-              <span class="dot"></span>
-              <span id="status-label">KEY REQUIRED</span>
-            </button>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
+              <button type="button" id="status-capsule" class="status-capsule key-required" style="white-space:nowrap">
+                <span class="dot"></span>
+                <span id="status-label">KEY REQUIRED</span>
+              </button>
+              <span id="wake-ready-badge" class="wake-ready-pill">WAKE READY</span>
+            </div>
           </header>
 
           <div class="hero-stage">
@@ -174,12 +191,29 @@
 
           <div id="studio-pane-voice" class="studio-pane">
             <div class="ceramic-panel panel-pad">
+              <div class="sec-label">Voice Engine</div>
+              <div class="ai-seg-bar">
+                <button type="button" class="ai-seg-btn active" data-vengine="gemini_studio">GEMINI STUDIO</button>
+                <button type="button" class="ai-seg-btn" data-vengine="native_neural">NATIVE NEURAL</button>
+              </div>
+              <div id="voice-output-status" style="font-family:var(--font-display);font-size:11.5px;color:var(--accent-secondary);display:none"></div>
+              <div id="studio-voices-wrap" style="display:flex;flex-direction:column;gap:6px">
+                <div style="font-size:11.5px;color:var(--text-secondary)">Studio Voice Persona (Shares 10-Key Pool)</div>
+                <div id="studio-voice-list" style="display:flex;flex-direction:column;gap:6px"></div>
+              </div>
+              <div id="device-voices-wrap" style="display:none;flex-direction:column;gap:8px">
+                <div style="font-size:11.5px;color:var(--text-secondary)">Device Voice Profile (Google Neural Recommended)</div>
+                <div id="device-voice-chips" class="pill-wrap"></div>
+              </div>
+            </div>
+
+            <div class="ceramic-panel panel-pad">
               <div class="slider-row">
-                <div class="slider-meta"><span>Speech Speed</span><span id="voice-speed-val" style="color:var(--accent)">1.00x</span></div>
-                <input id="voice-speed" class="ruak-slider" type="range" min="0.75" max="1.50" step="0.05" />
+                <div class="slider-meta"><span>Speech Speed</span><span id="voice-speed-val" style="color:var(--accent)">0.98x</span></div>
+                <input id="voice-speed" class="ruak-slider" type="range" min="0.75" max="1.50" step="0.02" />
               </div>
               <div class="slider-row">
-                <div class="slider-meta"><span>Voice Pitch</span><span id="voice-pitch-val" style="color:var(--accent)">0.96</span></div>
+                <div class="slider-meta"><span>Voice Pitch</span><span id="voice-pitch-val" style="color:var(--accent)">1.00</span></div>
                 <input id="voice-pitch" class="ruak-slider" type="range" min="0.75" max="1.35" step="0.02" />
               </div>
               <div class="slider-row">
@@ -198,8 +232,8 @@
               </div>
               <div class="sec-label" style="margin-top:4px">Voice Accent</div>
               <div class="pill-wrap">
-                <button type="button" class="pill-btn" data-lang="en-IN">English (India)</button>
                 <button type="button" class="pill-btn" data-lang="hi-IN">Hindi / Hinglish</button>
+                <button type="button" class="pill-btn" data-lang="en-IN">English (India)</button>
               </div>
               <div class="sec-label" style="margin-top:4px">Hands-Free Pause Sensitivity</div>
               <div class="pill-wrap">

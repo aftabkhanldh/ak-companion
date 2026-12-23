@@ -13,8 +13,8 @@ android {
         applicationId = "com.aftabkhan.akcompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.3-ruak"
+        versionCode = 7
+        versionName = "1.0.4-ruak"
 
         vectorDrawables {
             useSupportLibrary = true

@@ -412,6 +412,114 @@ private fun VoiceLabTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Dual-Mode Voice Engine Switcher
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .akGlassPanel(shape = AkShapes.Panel)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SectionLabel("Voice Engine")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(AkShapes.Bar)
+                    .background(palette.voidBg)
+                    .border(1.dp, palette.border, AkShapes.Bar)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                com.aftabkhan.akcompanion.core.model.VoiceEngineMode.entries.forEach { mode ->
+                    val selected = vc.engineMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(AkShapes.Control)
+                            .background(if (selected) palette.accent.copy(alpha = 0.16f) else Color.Transparent)
+                            .border(1.dp, if (selected) palette.accent else Color.Transparent, AkShapes.Control)
+                            .clickable { onVoiceConfigChange(vc.copy(engineMode = mode)) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            mode.label,
+                            fontFamily = OxaniumFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 1.sp,
+                            color = if (selected) palette.accent else palette.textSecondary
+                        )
+                    }
+                }
+            }
+            if (state.lastVoiceOutputLabel.isNotBlank()) {
+                Text(
+                    state.lastVoiceOutputLabel,
+                    fontFamily = OxaniumFont,
+                    fontSize = 11.5.sp,
+                    color = palette.accentSecondary
+                )
+            }
+
+            if (vc.engineMode == com.aftabkhan.akcompanion.core.model.VoiceEngineMode.GEMINI_STUDIO) {
+                Text(
+                    "Studio Voice Persona (Shares 10-Key Pool)",
+                    fontFamily = OxaniumFont,
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.aftabkhan.akcompanion.core.model.GeminiStudioVoice.entries.forEach { sv ->
+                        val active = vc.studioVoice == sv
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(AkShapes.Control)
+                                .background(if (active) palette.accent.copy(alpha = 0.14f) else palette.chipFill)
+                                .border(1.dp, if (active) palette.accent else palette.border, AkShapes.Control)
+                                .clickable { onVoiceConfigChange(vc.copy(studioVoice = sv)) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(sv.voiceName, fontFamily = OxaniumFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = if (active) palette.accent else palette.textPrimary)
+                            Text(sv.roleLabel, fontFamily = Exo2Font, fontSize = 12.sp, color = palette.textSecondary)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "Device Voice Profile (Google Neural Recommended)",
+                    fontFamily = OxaniumFont,
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary
+                )
+                if (state.availableDeviceVoices.isEmpty()) {
+                    Text(
+                        "System default Google Neural hi-IN voice will be selected automatically.",
+                        fontFamily = Exo2Font,
+                        fontSize = 12.5.sp,
+                        color = palette.textSecondary
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PillButton("Auto Best", vc.preferredDeviceVoice.isBlank()) {
+                            onVoiceConfigChange(vc.copy(preferredDeviceVoice = ""))
+                        }
+                        state.availableDeviceVoices.forEach { dv ->
+                            PillButton(dv.displayLabel, vc.preferredDeviceVoice == dv.id) {
+                                onVoiceConfigChange(vc.copy(preferredDeviceVoice = dv.id))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -446,8 +554,8 @@ private fun VoiceLabTab(
 
             Text("Voice Accent", fontFamily = OxaniumFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 1.2.sp, color = palette.textSecondary)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("English (India)", vc.localeTag == "en-IN") { onVoiceConfigChange(vc.copy(localeTag = "en-IN")) }
                 PillButton("Hindi / Hinglish", vc.localeTag == "hi-IN") { onVoiceConfigChange(vc.copy(localeTag = "hi-IN")) }
+                PillButton("English (India)", vc.localeTag == "en-IN") { onVoiceConfigChange(vc.copy(localeTag = "en-IN")) }
             }
 
             Text("Hands-Free Pause Sensitivity", fontFamily = OxaniumFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 1.2.sp, color = palette.textSecondary)

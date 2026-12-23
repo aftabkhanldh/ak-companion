@@ -166,6 +166,14 @@ fun PermissionsScreen(
         PermissionRow("Accessibility Engine", "Quick home, back, shade, and lock actions", p.accessibility) {
             SystemAccessHelper.openAccessibilitySettings(context, onShowToast)
         }
+        Text(
+            text = "Tip: Turn off 'Accessibility shortcut' in Android Settings to hide the system button—use RUAK's Floating Core Orb instead.",
+            fontFamily = Exo2Font,
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            color = palette.textSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
         PermissionRow("Notification Access", "Read incoming alert summaries", p.notificationAccess) {
             SystemAccessHelper.openNotificationListenerSettings(context, onShowToast)
         }
@@ -228,12 +236,14 @@ fun BackgroundOverlayScreen(
     onBackHome: () -> Unit,
     onOpenDrawer: () -> Unit,
     onToggleBgService: () -> Unit,
+    onToggleWakeWord: () -> Unit,
     onToggleLockScreen: () -> Unit,
     onToggleOverlay: () -> Unit,
     onToggleAutoBoot: () -> Unit,
     onToggleKeepAwake: () -> Unit
 ) {
     val s = state.settings
+    val palette = akPalette()
 
     Column(
         modifier = Modifier
@@ -250,6 +260,29 @@ fun BackgroundOverlayScreen(
         )
 
         ToggleCeramicRow(
+            "Always-On Wake Word",
+            "Oye RUAK • Oye AK • Oye Bro • Oye Sun Raha Hai",
+            s.wakeWordEnabled,
+            onToggleWakeWord
+        )
+        if (s.wakeWordEnabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .akGlassPanel(shape = AkShapes.Control, borderColor = palette.accent.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (state.isWakeWordReady) "WAKE READY • Listening passively" else "Grant Microphone access to activate wake word",
+                    fontFamily = OxaniumFont,
+                    fontSize = 11.5.sp,
+                    color = if (state.isWakeWordReady) palette.accent else palette.warning
+                )
+            }
+        }
+        ToggleCeramicRow(
             "Background Service",
             "Keeps RUAK active with a quiet persistent notification.",
             s.bgServiceEnabled,
@@ -263,7 +296,7 @@ fun BackgroundOverlayScreen(
         )
         ToggleCeramicRow(
             "Floating Overlay Core",
-            "Draggable quick-summon orb shown above other apps.",
+            "60dp Chrono-Core Orb with edge snap and long-press quick pill.",
             s.floatingOverlayEnabled,
             onToggleOverlay
         )

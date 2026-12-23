@@ -219,7 +219,7 @@ class SecureKeyStore(context: Context) {
     }
 
     companion object {
-        const val MAX_GEMINI_KEYS = 5
+        const val MAX_GEMINI_KEYS = 10
         private const val FILE_NAME = "ak_secure_keys"
         private const val FILE_NAME_FALLBACK = "ak_secure_keys_fallback"
         private const val KEY_GEMINI_API = "gemini_api_key"

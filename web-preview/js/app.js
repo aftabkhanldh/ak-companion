@@ -41,6 +41,10 @@
   let aiFetchingModels = false;
   let lastActionFeedback = null;
   let autoTalkLoopTimer = null;
+  let orbDimTimer = null;
+  let orbSnappedRight = true;
+  let orbPillOpen = false;
+  let lastVoiceOutputLabel = '';
   let confirmCallback = null;
   let toastTimer = null;
   let splashRaf = null;
@@ -157,11 +161,25 @@
     else { text = 'KEY REQUIRED'; cls += ' key-required'; }
     cap.className = cls;
     lbl.textContent = text;
+    const wb = $('#wake-ready-badge');
+    if (wb) wb.classList.toggle('visible', Boolean(settings.wakeWordEnabled));
   }
 
   function setVoiceState(s) {
     voiceState = s;
     $('#mic-btn').classList.toggle('listening', s === 'listening');
+    const orb = $('#floating-core-orb');
+    if (orb) {
+      orb.classList.toggle('listening', s === 'listening');
+      orb.classList.toggle('thinking', s === 'thinking');
+      orb.classList.toggle('speaking', s === 'speaking');
+      if (s !== 'idle') {
+        orb.classList.remove('idle-dim');
+        clearTimeout(orbDimTimer);
+      } else {
+        scheduleOrbDim();
+      }
+    }
     audioTarget = s === 'listening' ? 0.85 : s === 'speaking' ? 0.90 : s === 'thinking' ? 0.35 : 0;
     updateStatusCapsule();
   }
@@ -575,7 +593,8 @@
       keys: gemKeys, model: settings.geminiModel, systemPrompt, history, text, temperature,
       smartFallback429: settings.smartFallback429 !== false,
       cachedModels: settings.cachedGeminiModels || [],
-      onModelAutoHealed: (newModel) => { settings = Store.saveSettings({ geminiModel: newModel }); }
+      onModelAutoHealed: (newModel) => { settings = Store.saveSettings({ geminiModel: newModel }); },
+      onModelPruned: (dead) => { settings = Store.saveSettings({ cachedGeminiModels: (settings.cachedGeminiModels || []).filter(m => m !== dead) }); }
     });
 
     if (settings.activeAiProvider === 'third_party') {
@@ -647,20 +666,112 @@
     }
   }
 
-  function speakOut(displayReply, spokenText) {
+  function renderVoiceLabControls() {
+    $$('[data-vengine]').forEach(b => b.classList.toggle('active', b.dataset.vengine === (settings.voiceEngineMode || 'gemini_studio')));
+    const isStudio = (settings.voiceEngineMode || 'gemini_studio') === 'gemini_studio';
+    const sw = $('#studio-voices-wrap'), dw = $('#device-voices-wrap');
+    if (sw) sw.style.display = isStudio ? 'flex' : 'none';
+    if (dw) dw.style.display = isStudio ? 'none' : 'flex';
+    const stEl = $('#voice-output-status');
+    if (stEl) {
+      if (lastVoiceOutputLabel) { stEl.textContent = lastVoiceOutputLabel; stEl.style.display = 'block'; }
+      else stEl.style.display = 'none';
+    }
+    const svList = $('#studio-voice-list');
+    if (svList) {
+      svList.innerHTML = AI.STUDIO_VOICES.map(v => `
+        <button type="button" class="studio-voice-card ${(settings.studioVoice || 'Puck') === v.id ? 'active' : ''}" data-svoice="${v.id}">
+          <span style="font-family:var(--font-display);font-size:13px;font-weight:600;color:${(settings.studioVoice || 'Puck') === v.id ? 'var(--accent)' : 'var(--text-primary)'}">${v.id}</span>
+          <span style="font-size:12px;color:var(--text-secondary)">${v.role}</span>
+        </button>
+      `).join('');
+      $$('[data-svoice]').forEach(b => b.addEventListener('click', () => {
+        settings = Store.saveSettings({ studioVoice: b.dataset.svoice });
+        renderVoiceLabControls();
+      }));
+    }
+    const dvBox = $('#device-voice-chips');
+    if (dvBox) {
+      const voices = AI.listDeviceVoices();
+      dvBox.innerHTML = `<button type="button" class="pill-btn ${!settings.preferredDeviceVoice ? 'active' : ''}" data-dvoice="">Auto Best</button>` +
+        voices.slice(0, 12).map(v => `<button type="button" class="pill-btn ${settings.preferredDeviceVoice === v.name ? 'active' : ''}" data-dvoice="${esc(v.name)}">${esc(v.name.slice(0, 18))}</button>`).join('');
+      $$('[data-dvoice]').forEach(b => b.addEventListener('click', () => {
+        settings = Store.saveSettings({ preferredDeviceVoice: b.dataset.dvoice });
+        renderVoiceLabControls();
+      }));
+    }
+  }
+
+  async function speakOut(displayReply, spokenText, listenAfterDone = false) {
+    AI.stopSpeaking();
     setVoiceState('speaking');
-    AI.speak(displayReply, spokenText || displayReply, settings, {
-      onStart: () => setVoiceState('speaking'),
-      onEnd: () => {
-        setVoiceState('idle');
-        if (settings.autoTalk && activeRoute === 'home') {
-          clearTimeout(autoTalkLoopTimer);
-          autoTalkLoopTimer = setTimeout(() => {
-            if (settings.autoTalk && activeRoute === 'home' && voiceState === 'idle') handleMicTap();
-          }, 350);
-        }
+    const onDone = () => {
+      setVoiceState('idle');
+      if (listenAfterDone || (settings.autoTalk && activeRoute === 'home')) {
+        clearTimeout(autoTalkLoopTimer);
+        autoTalkLoopTimer = setTimeout(() => {
+          if ((listenAfterDone || (settings.autoTalk && activeRoute === 'home')) && voiceState === 'idle') handleMicTap();
+        }, 350);
       }
+    };
+
+    const gemKeys = Store.getGeminiKeys();
+    const isHi = String(settings.voiceLang || 'hi-IN').toLowerCase().startsWith('hi');
+    const rawForStudio = (isHi && spokenText) ? spokenText : displayReply;
+
+    if ((settings.voiceEngineMode || 'gemini_studio') === 'gemini_studio' && gemKeys.length) {
+      try {
+        const audio = await AI.synthesizeGeminiStudioSpeech({
+          keys: gemKeys,
+          ttsModel: settings.activeTtsModel || Store.DEFAULT_TTS_MODEL,
+          cachedTtsModels: settings.cachedTtsModels || [],
+          textToSpeak: rawForStudio,
+          voiceName: settings.studioVoice || 'Puck'
+        });
+        lastVoiceOutputLabel = `Output • Gemini Studio (${audio.voiceName})`;
+        renderVoiceLabControls();
+        AI.playStudioAudioWav({
+          base64Pcm: audio.base64Pcm,
+          mimeType: audio.mimeType,
+          onStart: () => setVoiceState('speaking'),
+          onEnd: onDone
+        });
+        return;
+      } catch {
+        lastVoiceOutputLabel = `Fallback • Google Neural ${settings.voiceLang || 'hi-IN'}`;
+        renderVoiceLabControls();
+      }
+    } else {
+      lastVoiceOutputLabel = `Output • Google Neural ${settings.voiceLang || 'hi-IN'}`;
+      renderVoiceLabControls();
+    }
+    AI.speakNative(displayReply, spokenText || displayReply, settings, {
+      onStart: () => setVoiceState('speaking'),
+      onEnd: onDone
     });
+  }
+
+  function syncWakeWordEngine() {
+    updateStatusCapsule();
+    if (settings.wakeWordEnabled) {
+      const ok = AI.startWakeWord({
+        shouldPause: () => voiceState !== 'idle',
+        onWake: (hit) => {
+          navigateRoute('home');
+          showToast(`Wake: ${hit.phraseMatched}`);
+          if (hit.commandAfterWake) {
+            handleUserMessage(hit.commandAfterWake, true);
+          } else {
+            const [r, s] = AI.instantWakeReply();
+            appendChat('ruak', r);
+            speakOut(r, s, true);
+          }
+        }
+      });
+      if (!ok) showToast('Wake word requires Chrome/Web Speech support');
+    } else {
+      AI.stopWakeWord();
+    }
   }
 
   function handleMicTap() {
@@ -1021,19 +1132,102 @@
   /* ========================================================================
      FLOATING ORB & SYSTEM MODULES (HISTORY, AI ENGINE, PERMS, OVERLAY, PREFS)
      ======================================================================== */
+  function scheduleOrbDim() {
+    clearTimeout(orbDimTimer);
+    const orb = $('#floating-core-orb');
+    if (!orb) return;
+    orbDimTimer = setTimeout(() => {
+      if (!orbPillOpen && voiceState === 'idle') orb.classList.add('idle-dim');
+    }, 5000);
+  }
+  function hideOrbPill() {
+    orbPillOpen = false;
+    const pill = $('#orb-quick-pill');
+    if (pill) pill.classList.remove('open');
+  }
+  function toggleOrbPill() {
+    const pill = $('#orb-quick-pill');
+    const orb = $('#floating-core-orb');
+    if (!pill || !orb) return;
+    if (orbPillOpen) { hideOrbPill(); return; }
+    const rect = orb.getBoundingClientRect();
+    pill.style.top = Math.max(48, Math.min(window.innerHeight - 56, rect.top + 14)) + 'px';
+    if (orbSnappedRight) {
+      pill.style.left = 'auto';
+      pill.style.right = (window.innerWidth - rect.left + 8) + 'px';
+    } else {
+      pill.style.right = 'auto';
+      pill.style.left = (rect.right + 8) + 'px';
+    }
+    pill.classList.add('open');
+    orbPillOpen = true;
+    orb.classList.remove('idle-dim');
+  }
   function syncFloatingOrb() {
-    $('#floating-core-orb').classList.toggle('visible', Boolean(settings.floatingOverlayEnabled));
+    const orb = $('#floating-core-orb');
+    if (!orb) return;
+    const on = Boolean(settings.floatingOverlayEnabled);
+    orb.classList.toggle('visible', on);
+    if (!on) hideOrbPill();
+    else scheduleOrbDim();
   }
   function bindFloatingOrb() {
     const orb = $('#floating-core-orb');
-    let drag = false, moved = false, startX = 0, startY = 0, origRight = 16, origTop = 160, downAt = 0;
-    orb.addEventListener('pointerdown', (e) => { drag = true; moved = false; downAt = Date.now(); startX = e.clientX; startY = e.clientY; origRight = parseFloat(orb.style.right) || 16; origTop = parseFloat(orb.style.top) || 160; orb.setPointerCapture(e.pointerId); });
-    orb.addEventListener('pointermove', (e) => { if (!drag) return; const dx = startX - e.clientX, dy = e.clientY - startY; if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true; orb.style.right = Math.max(8, Math.min(window.innerWidth - 62, origRight + dx)) + 'px'; orb.style.top = Math.max(8, Math.min(window.innerHeight - 62, origTop + dy)) + 'px'; });
-    orb.addEventListener('pointerup', () => {
-      if (!drag) return; drag = false;
-      if (!moved && Date.now() - downAt >= 650) { settings = Store.saveSettings({ floatingOverlayEnabled: false }); syncFloatingOrb(); if (activeRoute === 'overlay') renderModuleRoute('overlay'); showToast('Floating Core Orb hidden'); }
-      else if (!moved) { navigateRoute('home'); showToast('Summoned RUAK'); }
+    if (!orb) return;
+    let drag = false, moved = false, longPressed = false, startX = 0, startY = 0, origLeft = 0, origTop = 170;
+    let lpTimer = null, tapTimer = null, lastTap = 0;
+
+    orb.addEventListener('pointerdown', (e) => {
+      drag = true; moved = false; longPressed = false;
+      orb.classList.remove('idle-dim'); clearTimeout(orbDimTimer);
+      const r = orb.getBoundingClientRect();
+      origLeft = r.left; origTop = r.top;
+      startX = e.clientX; startY = e.clientY;
+      orb.style.right = 'auto'; orb.style.left = origLeft + 'px'; orb.style.top = origTop + 'px';
+      try { orb.setPointerCapture(e.pointerId); } catch {}
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => { if (!moved) { longPressed = true; toggleOrbPill(); } }, 520);
     });
+    orb.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) { moved = true; clearTimeout(lpTimer); hideOrbPill(); }
+      orb.style.left = Math.max(4, Math.min(window.innerWidth - 68, origLeft + dx)) + 'px';
+      orb.style.top = Math.max(40, Math.min(window.innerHeight - 90, origTop + dy)) + 'px';
+    });
+    orb.addEventListener('pointerup', () => {
+      if (!drag) return;
+      drag = false; clearTimeout(lpTimer);
+      if (moved) {
+        const r = orb.getBoundingClientRect();
+        orbSnappedRight = (r.left + r.width / 2) >= window.innerWidth / 2;
+        if (orbSnappedRight) { orb.style.left = 'auto'; orb.style.right = '8px'; }
+        else { orb.style.right = 'auto'; orb.style.left = '8px'; }
+      } else if (!longPressed) {
+        if (orbPillOpen) hideOrbPill();
+        else {
+          const now = Date.now();
+          if (now - lastTap < 270) {
+            clearTimeout(tapTimer); lastTap = 0;
+            navigateRoute('home'); showToast('Summoned RUAK');
+          } else {
+            lastTap = now;
+            tapTimer = setTimeout(() => { navigateRoute('home'); handleMicTap(); }, 260);
+          }
+        }
+      }
+      scheduleOrbDim();
+    });
+
+    $$('[data-orb-act]').forEach(btn => btn.addEventListener('click', () => {
+      const act = btn.dataset.orbAct;
+      hideOrbPill();
+      if (act === 'mic') { navigateRoute('home'); handleMicTap(); }
+      else if (act === 'torch') { const on = Tasks.toggleTorch(); syncTorchUi(on); showToast(on ? 'Flashlight ON' : 'Flashlight OFF'); }
+      else if (act === 'lock') { showToast(perms.deviceAdmin || perms.accessibility ? 'Screen locked (preview)' : 'Enable Screen Lock access in Permissions first'); }
+      else if (act === 'open') { navigateRoute('home'); }
+      else if (act === 'hide') { settings = Store.saveSettings({ floatingOverlayEnabled: false }); syncFloatingOrb(); if (activeRoute === 'overlay') renderModuleRoute('overlay'); showToast('Floating Core Orb hidden'); }
+    }));
   }
 
   function bucketLabel(ts) {
@@ -1145,9 +1339,9 @@
       }
       const badgeModel = settings.activeAiProvider === 'third_party'
         ? (activeTp?.model || 'No model')
-        : (settings.geminiModel || 'gemini-2.5-flash');
+        : (settings.geminiModel || AI.DEFAULT_CHAT_MODEL);
 
-      const geminiPool = Array.from(new Set([...(settings.cachedGeminiModels || []), 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']));
+      const geminiPool = Array.from(new Set([...(settings.cachedGeminiModels || []), ...AI.FALLBACK_CHAIN].filter(m => !AI.isExcludedOrDeadChatModel(m))));
       const tpFiltered = (settings.cachedThirdPartyModels || []).filter(m => !tpModelFilter || m.toLowerCase().includes(tpModelFilter.toLowerCase())).slice(0, 40);
 
       const headerHtml = `
@@ -1201,7 +1395,7 @@
                 <button type="button" class="pill-btn danger-text" data-gem-del="${esc(k.id)}">Remove</button>
               </div>
             </div>`;
-          }).join('') : `<div style="font-size:13px;color:var(--text-secondary)">No Gemini keys saved yet. Add up to 5 keys for instant failover when rate limits hit.</div>`}
+          }).join('') : `<div style="font-size:13px;color:var(--text-secondary)">No Gemini keys saved yet. Add up to 10 keys for shared Chat & Studio Voice failover.</div>`}
           <div class="input-eye-wrap">
             <input id="gem-new-key" type="password" class="ruak-input" placeholder="Paste Gemini API key" />
             <button type="button" id="gem-eye-btn" class="eye-toggle-btn" aria-label="Show or hide key">
@@ -1296,9 +1490,13 @@
           if (!k) return showToast('Add a Gemini API key first');
           aiFetchingModels = true; renderModuleRoute('ai_setup');
           try {
-            const list = await AI.discoverGeminiModels(k);
-            settings = Store.saveSettings({ cachedGeminiModels: list, geminiModel: list.includes(settings.geminiModel) ? settings.geminiModel : list[0] });
-            aiStatus = 'CONNECTED'; aiDetail = `${list.length} live Gemini models discovered`; showToast(`${list.length} live models loaded`);
+            const disc = await AI.discoverModelsWithTts(k);
+            const list = disc.chatModels;
+            const patch = { cachedGeminiModels: list, geminiModel: list.includes(settings.geminiModel) ? settings.geminiModel : list[0] };
+            if (disc.ttsModels?.length) { patch.cachedTtsModels = disc.ttsModels; patch.activeTtsModel = disc.ttsModels[0]; }
+            settings = Store.saveSettings(patch);
+            const tn = disc.ttsModels?.length ? ` • ${disc.ttsModels.length} voice model` : '';
+            aiStatus = 'CONNECTED'; aiDetail = `${list.length} live chat models discovered${tn}`; showToast(`${list.length} live models loaded${tn}`);
           } catch (e) { aiStatus = 'ERROR'; aiDetail = e.message; showToast(e.message); }
           aiFetchingModels = false; renderModuleRoute('ai_setup');
         });
@@ -1311,6 +1509,7 @@
           aiTesting = true; renderModuleRoute('ai_setup');
           const res = await AI.testGeminiConnection(k, m, matchId);
           if (res.discoveredModels?.length) settings = Store.saveSettings({ cachedGeminiModels: res.discoveredModels });
+          if (res.discoveredTtsModels?.length) settings = Store.saveSettings({ cachedTtsModels: res.discoveredTtsModels, activeTtsModel: res.discoveredTtsModels[0] });
           if (res.ok && res.modelUsed) settings = Store.saveSettings({ geminiModel: res.modelUsed });
           aiTesting = false; aiStatus = res.ok ? 'CONNECTED' : 'ERROR'; aiDetail = res.message;
           renderModuleRoute('ai_setup'); showToast(res.message);
@@ -1406,7 +1605,8 @@
         <div class="sec-label" style="margin-top:4px">${esc(g.label)}</div>
         ${g.items.map(item => {
           const granted = Boolean(perms[item.id]);
-          return `<div class="perm-row ${granted ? 'granted' : ''}"><div style="flex:1"><div class="perm-title">${esc(item.title)}</div><div class="perm-sub">${esc(item.subtitle)}</div></div><button type="button" class="perm-badge-btn ${granted ? 'granted' : ''}" data-perm-btn="${item.id}">${granted ? 'GRANTED' : 'ENABLE'}</button></div>`;
+          const tip = item.id === 'accessibility' ? `<div style="font-size:11.5px;line-height:1.4;color:var(--text-secondary);padding:0 4px">Tip: Turn off 'Accessibility shortcut' in Android Settings to hide the system button—use RUAK's Floating Core Orb instead.</div>` : '';
+          return `<div class="perm-row ${granted ? 'granted' : ''}"><div style="flex:1"><div class="perm-title">${esc(item.title)}</div><div class="perm-sub">${esc(item.subtitle)}</div></div><button type="button" class="perm-badge-btn ${granted ? 'granted' : ''}" data-perm-btn="${item.id}">${granted ? 'GRANTED' : 'ENABLE'}</button></div>${tip}`;
         }).join('')}
       `).join('');
       $$('[data-perm-btn]').forEach(btn => btn.addEventListener('click', () => {
@@ -1418,9 +1618,10 @@
       }));
     } else if (routeId === 'overlay') {
       const toggles = [
+        { key: 'wakeWordEnabled', title: 'Always-On Wake Word', sub: 'Oye RUAK • Oye AK • Oye Bro • Oye Sun Raha Hai' },
         { key: 'bgServiceEnabled', title: 'Background Service', sub: 'Keeps RUAK active with a quiet persistent notification.' },
         { key: 'lockScreenMode', title: 'Lock-Screen Companion Mode', sub: 'Allows RUAK to wake and display over the lock screen.' },
-        { key: 'floatingOverlayEnabled', title: 'Floating Overlay Core', sub: 'Draggable quick-summon orb shown above other apps.' },
+        { key: 'floatingOverlayEnabled', title: 'Floating Overlay Core', sub: '60dp Chrono-Core Orb with edge snap and long-press quick pill.' },
         { key: 'autoStartOnBoot', title: 'Auto-Start on Boot', sub: 'Automatically restores background readiness after restart.' },
         { key: 'keepScreenAwake', title: 'Keep Screen Awake on Home', sub: 'Prevents screen sleep during desk or bedside conversations.' }
       ];
@@ -1433,6 +1634,7 @@
         if (k === 'floatingOverlayEnabled' && !settings[k] && !perms.overlay) perms = Store.setPermission('overlay', true);
         settings = Store.saveSettings({ [k]: !settings[k] });
         syncFloatingOrb();
+        if (k === 'wakeWordEnabled') syncWakeWordEngine();
         renderModuleRoute('overlay');
         showToast(`${btn.querySelector('.perm-title').textContent} ${settings[k] ? 'enabled' : 'disabled'}`);
       }));
@@ -1454,7 +1656,7 @@
           <button type="button" class="ruak-btn secondary" id="pref-import-btn" style="width:100%">Import Backup (JSON)</button>
           <button type="button" class="ruak-btn secondary danger-text" id="pref-clear-hist" style="width:100%">Clear Conversation History</button>
         </div>
-        <div class="about-footer">RUAK • v1.0</div>
+        <div class="about-footer">RUAK • v1.0.4</div>
       `;
       $('#mod-replay-splash').addEventListener('click', () => startSplash());
       $$('[data-pref-toggle]').forEach(btn => btn.addEventListener('click', () => {
@@ -1600,7 +1802,14 @@
     $$('[data-tone]').forEach(b => { b.classList.toggle('active', b.dataset.tone === settings.voiceTone); b.addEventListener('click', () => { settings = Store.saveSettings({ voiceTone: b.dataset.tone }); $$('[data-tone]').forEach(x => x.classList.toggle('active', x.dataset.tone === settings.voiceTone)); }); });
     $$('[data-lang]').forEach(b => { b.classList.toggle('active', b.dataset.lang === settings.voiceLang); b.addEventListener('click', () => { settings = Store.saveSettings({ voiceLang: b.dataset.lang }); $$('[data-lang]').forEach(x => x.classList.toggle('active', x.dataset.lang === settings.voiceLang)); }); });
     $$('[data-pause]').forEach(b => { b.classList.toggle('active', b.dataset.pause === settings.pauseSensitivity); b.addEventListener('click', () => { settings = Store.saveSettings({ pauseSensitivity: b.dataset.pause }); $$('[data-pause]').forEach(x => x.classList.toggle('active', x.dataset.pause === settings.pauseSensitivity)); }); });
-    $('#test-voice-btn').addEventListener('click', () => speakOut('RUAK voice calibrated. Tone aur speed bilkul set hain, Aftab.', 'रुआक वॉइस कैलिब्रेट हो गई है। टोन और स्पीड बिल्कुल सेट हैं, अफ़ताब।'));
+    renderVoiceLabControls();
+    if (window.speechSynthesis) { window.speechSynthesis.onvoiceschanged = () => renderVoiceLabControls(); }
+    $$('[data-vengine]').forEach(b => b.addEventListener('click', () => {
+      settings = Store.saveSettings({ voiceEngineMode: b.dataset.vengine });
+      renderVoiceLabControls();
+    }));
+    syncWakeWordEngine();
+    $('#test-voice-btn').addEventListener('click', () => speakOut('Haan Aftab, awaaz bilkul clear aa rahi hai. Bol kya scene hai?', 'हाँ अफ़ताब, आवाज़ बिल्कुल क्लियर आ रही है। बोल, क्या सीन है?'));
     $('#hero-core-canvas').addEventListener('click', () => { if (voiceState === 'speaking') { AI.stopSpeaking(); handleMicTap(); } });
 
     // Tasks Hub & Tool Sheet

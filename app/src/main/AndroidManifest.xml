@@ -83,12 +83,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Persistent Background Service -->
+        <!-- Persistent Background Service & Always-On Wake Word -->
         <service
             android:name=".core.system.RuakForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Persistent AI companion readiness and quick summon" />

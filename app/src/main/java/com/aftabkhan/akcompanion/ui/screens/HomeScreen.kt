@@ -179,39 +179,64 @@ fun HomeScreen(
                 )
             }
 
-            // High-contrast real runtime status capsule
-            Row(
-                modifier = Modifier
-                    .clip(AkShapes.Control)
-                    .background(
-                        if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning.copy(alpha = 0.12f)
-                        else palette.surface
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning.copy(alpha = 0.55f)
-                        else palette.border,
-                        shape = AkShapes.Control
-                    )
-                    .clickable { onOpenApiSetup() }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // High-contrast real runtime status capsule
+                Row(
                     modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
-                )
-                Text(
-                    text = statusBadge.label,
-                    fontFamily = OxaniumFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.8.sp,
-                    color = if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning else palette.textPrimary
-                )
+                        .clip(AkShapes.Control)
+                        .background(
+                            if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning.copy(alpha = 0.12f)
+                            else palette.surface
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning.copy(alpha = 0.55f)
+                            else palette.border,
+                            shape = AkShapes.Control
+                        )
+                        .clickable { onOpenApiSetup() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Text(
+                        text = statusBadge.label,
+                        fontFamily = OxaniumFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        color = if (statusBadge == RuakStatusBadge.KEY_REQUIRED) palette.warning else palette.textPrimary
+                    )
+                }
+                if (state.settings.wakeWordEnabled && state.isWakeWordReady) {
+                    Row(
+                        modifier = Modifier
+                            .clip(AkShapes.Control)
+                            .background(palette.accent.copy(alpha = 0.12f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.45f), AkShapes.Control)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(modifier = Modifier.size(4.dp).clip(CircleShape).background(palette.accent))
+                        Text(
+                            text = "WAKE READY",
+                            fontFamily = OxaniumFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1,
+                            color = palette.accent
+                        )
+                    }
+                }
             }
         }
 

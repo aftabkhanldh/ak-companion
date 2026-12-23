@@ -1,6 +1,7 @@
 package com.aftabkhan.akcompanion
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -45,6 +46,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.core.model.VoiceState
+import com.aftabkhan.akcompanion.core.system.RuakForegroundService
+import com.aftabkhan.akcompanion.core.system.RuakRuntimeBus
 import com.aftabkhan.akcompanion.ui.components.AnimatedBackgroundCanvas
 import com.aftabkhan.akcompanion.ui.components.BottomDock
 import com.aftabkhan.akcompanion.ui.components.RuakDrawerSheet
@@ -123,14 +126,19 @@ class MainActivity : FragmentActivity() {
             activeVm = vm
             val uiState by vm.uiState.collectAsState()
 
-            LaunchedEffect(uiState.settings.lockScreenMode) {
+            LaunchedEffect(Unit) {
+                handleWakeIntent(intent, vm)
+            }
+
+            LaunchedEffect(uiState.settings.lockScreenMode, uiState.settings.wakeWordEnabled) {
+                val showLocked = uiState.settings.lockScreenMode || uiState.settings.wakeWordEnabled
                 runCatching {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        setShowWhenLocked(uiState.settings.lockScreenMode)
-                        setTurnScreenOn(uiState.settings.lockScreenMode)
+                        setShowWhenLocked(showLocked)
+                        setTurnScreenOn(showLocked)
                     } else {
                         @Suppress("DEPRECATION")
-                        if (uiState.settings.lockScreenMode) {
+                        if (showLocked) {
                             window.addFlags(
                                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
@@ -176,6 +184,31 @@ class MainActivity : FragmentActivity() {
                     onExitApp = { finish() }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        activeVm?.let { handleWakeIntent(intent, it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RuakRuntimeBus.setAppInForeground(true)
+    }
+
+    override fun onPause() {
+        RuakRuntimeBus.setAppInForeground(false)
+        super.onPause()
+    }
+
+    private fun handleWakeIntent(intent: Intent?, vm: AkViewModel) {
+        if (intent?.getBooleanExtra(RuakForegroundService.EXTRA_WAKE_TRIGGERED, false) == true) {
+            val cmd = intent.getStringExtra(RuakForegroundService.EXTRA_WAKE_COMMAND)
+            intent.removeExtra(RuakForegroundService.EXTRA_WAKE_TRIGGERED)
+            intent.removeExtra(RuakForegroundService.EXTRA_WAKE_COMMAND)
+            vm.handleWakeTrigger(cmd)
         }
     }
 
@@ -452,6 +485,7 @@ private fun RuakRootShell(
                                 onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
                                 onToggleBgService = vm::toggleBackgroundService,
+                                onToggleWakeWord = vm::toggleWakeWord,
                                 onToggleLockScreen = vm::toggleLockScreenMode,
                                 onToggleOverlay = { vm.toggleFloatingOverlay() },
                                 onToggleAutoBoot = vm::toggleAutoStartOnBoot,

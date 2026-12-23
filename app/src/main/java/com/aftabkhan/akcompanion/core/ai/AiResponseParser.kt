@@ -68,6 +68,7 @@ object AiResponseParser {
     fun stripForSpeech(input: String): String {
         return stripMarkdown(input)
             .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{FE00}-\\x{FE0F}\\x{200D}]"), "")
             .replace(Regex("[*_~#`<>|\\[\\]{}]"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()

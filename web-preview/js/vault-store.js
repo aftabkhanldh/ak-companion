@@ -1,9 +1,29 @@
 /**
- * RUAK Local Storage Persistence (Backend Step 1) — Multi-key Gemini + 3rd-party profiles, clean empty starts.
+ * RUAK Local Storage Persistence (Upgraded) — 10 Gemini keys, Studio Voice, Wake Word, 3rd-party profiles.
  */
 window.RUAKStore = (function () {
   const { normalizeCategory } = window.RUAKConfig;
-  const MAX_GEMINI_KEYS = 5;
+  const MAX_GEMINI_KEYS = 10;
+  const DEFAULT_CHAT_MODEL = 'gemini-3.1-flash-lite';
+  const DEFAULT_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+  const DEAD_EXACT = new Set(['gemini-2.5-flash', 'gemini-2.5-flash-preview-04-17', 'gemini-2.5-flash-preview-05-20']);
+  const DEAD_KW = ['-image', 'imagen', 'embedding', 'veo', 'lyria', 'tts', 'native-audio', 'audio', 'aqa', 'robotics', 'computer-use', 'bison', 'learnlm', 'vision', 'nano', 'gemma-2b', 'deep-research'];
+
+  function cleanModelId(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^(publishers\/google\/models\/)+/i, '')
+      .replace(/^(models\/)+/i, '')
+      .replace(/^(publishers\/google\/models\/)+/i, '')
+      .trim() || DEFAULT_CHAT_MODEL;
+  }
+  function isDeadChatModel(raw) {
+    const l = cleanModelId(raw).toLowerCase();
+    if (DEAD_EXACT.has(l)) return true;
+    if (/^gemini-(2\.0|1\.5|1\.0)-/.test(l)) return true;
+    return DEAD_KW.some(k => l.includes(k));
+  }
+
   const KEYS = {
     MEMORIES: 'ruak_p1_memories_v1',
     TASKS: 'ruak_p1_tasks_v1',
@@ -30,14 +50,18 @@ window.RUAKStore = (function () {
     avatarId: 'astrolabe',
     modeId: 'companion',
     bgIntensity: 0.90,
-    voiceSpeed: 1.0,
-    voicePitch: 0.96,
+    voiceSpeed: 0.98,
+    voicePitch: 1.00,
     voiceTone: 'Grounded',
     voiceLang: 'hi-IN',
     pauseSensitivity: 'Balanced',
+    voiceEngineMode: 'gemini_studio',
+    studioVoice: 'Puck',
+    preferredDeviceVoice: '',
     autoTalk: false,
     lowPowerMode: false,
     bgServiceEnabled: false,
+    wakeWordEnabled: false,
     lockScreenMode: false,
     floatingOverlayEnabled: false,
     autoStartOnBoot: false,
@@ -48,7 +72,9 @@ window.RUAKStore = (function () {
     smartFallback429: true,
     activeAiProvider: 'gemini',
     autoFallbackToThirdParty: true,
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: DEFAULT_CHAT_MODEL,
+    activeTtsModel: DEFAULT_TTS_MODEL,
+    cachedTtsModels: [],
     cachedGeminiModels: [],
     thirdPartyProfiles: [],
     activeThirdPartyProfileId: '',
@@ -82,7 +108,6 @@ window.RUAKStore = (function () {
     try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
   }
 
-  // Seamless migration from single legacy Gemini key
   function getGeminiKeys() {
     let arr = readJson(KEYS.GEMINI_KEYS, null);
     if (!Array.isArray(arr)) {
@@ -117,10 +142,14 @@ window.RUAKStore = (function () {
     const merged = Object.assign({}, DEFAULT_SETTINGS, readJson(KEYS.SETTINGS, {}));
     merged.themeId = migrateTheme(merged.themeId);
     merged.avatarId = migrateAvatar(merged.avatarId);
-    merged.voiceSpeed = Math.max(0.75, Math.min(1.50, Number(merged.voiceSpeed) || 1.0));
-    merged.voicePitch = Math.max(0.75, Math.min(1.35, Number(merged.voicePitch) || 0.96));
-    merged.geminiModel = String(merged.geminiModel || 'gemini-2.5-flash').trim().replace(/^(publishers\/google\/models\/)+/i, '').replace(/^(models\/)+/i, '').replace(/^(publishers\/google\/models\/)+/i, '') || 'gemini-2.5-flash';
+    merged.voiceSpeed = Math.max(0.75, Math.min(1.50, Number(merged.voiceSpeed) || 0.98));
+    merged.voicePitch = Math.max(0.75, Math.min(1.35, Number(merged.voicePitch) || 1.00));
+    const cm = cleanModelId(merged.geminiModel);
+    merged.geminiModel = isDeadChatModel(cm) ? DEFAULT_CHAT_MODEL : cm;
+    merged.activeTtsModel = String(merged.activeTtsModel || DEFAULT_TTS_MODEL).trim().replace(/^(models\/)+/i, '') || DEFAULT_TTS_MODEL;
+    if (!Array.isArray(merged.cachedTtsModels)) merged.cachedTtsModels = [];
     if (!Array.isArray(merged.cachedGeminiModels)) merged.cachedGeminiModels = [];
+    merged.cachedGeminiModels = merged.cachedGeminiModels.filter(m => !isDeadChatModel(m));
     if (!Array.isArray(merged.thirdPartyProfiles)) merged.thirdPartyProfiles = [];
     if (!Array.isArray(merged.cachedThirdPartyModels)) merged.cachedThirdPartyModels = [];
     return merged;
@@ -146,13 +175,17 @@ window.RUAKStore = (function () {
 
   return {
     MAX_GEMINI_KEYS,
+    DEFAULT_CHAT_MODEL,
+    DEFAULT_TTS_MODEL,
     maskKey,
     getSettings,
     saveSettings: (patch) => {
       const next = Object.assign({}, getSettings(), patch);
       next.themeId = migrateTheme(next.themeId);
       next.avatarId = migrateAvatar(next.avatarId);
-      next.geminiModel = String(next.geminiModel || 'gemini-2.5-flash').trim().replace(/^(publishers\/google\/models\/)+/i, '').replace(/^(models\/)+/i, '').replace(/^(publishers\/google\/models\/)+/i, '') || 'gemini-2.5-flash';
+      const cm = cleanModelId(next.geminiModel);
+      next.geminiModel = isDeadChatModel(cm) ? DEFAULT_CHAT_MODEL : cm;
+      next.cachedGeminiModels = (next.cachedGeminiModels || []).filter(m => !isDeadChatModel(m));
       writeJson(KEYS.SETTINGS, next);
       return next;
     },
@@ -164,7 +197,6 @@ window.RUAKStore = (function () {
       return next;
     },
 
-    // Multi-key Gemini
     getGeminiKeys,
     addOrUpdateGeminiKey: (apiKey, label) => {
       const clean = String(apiKey || '').trim();
@@ -196,7 +228,6 @@ window.RUAKStore = (function () {
       else saveGeminiKeys([{ id: 'gem_1', label: 'Key 1', apiKey: clean }]);
     },
 
-    // 3rd-party keys
     getThirdPartyKey,
     setThirdPartyKey,
     removeThirdPartyKey,
@@ -274,7 +305,7 @@ window.RUAKStore = (function () {
 
     exportBackup: () => JSON.stringify({
       app: 'RUAK',
-      version: '1.0.2',
+      version: '1.0.4',
       exportedAt: Date.now(),
       memories: listMemories(),
       tasks: readJson(KEYS.TASKS, []),
