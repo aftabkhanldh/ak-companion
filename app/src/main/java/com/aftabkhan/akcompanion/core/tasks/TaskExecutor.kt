@@ -1,6 +1,8 @@
 package com.aftabkhan.akcompanion.core.tasks
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,7 +22,10 @@ import androidx.core.content.ContextCompat
 import com.aftabkhan.akcompanion.core.model.ContactEntry
 import com.aftabkhan.akcompanion.core.model.DeviceTelemetry
 import com.aftabkhan.akcompanion.core.model.LaunchableApp
+import com.aftabkhan.akcompanion.core.system.RoutineReminderReceiver
+import com.aftabkhan.akcompanion.core.system.safeLaunchIntent
 import java.net.URLEncoder
+import java.util.Calendar
 import java.util.Locale
 
 class TaskExecutor(private val context: Context) {
@@ -31,28 +36,62 @@ class TaskExecutor(private val context: Context) {
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
             putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
-            putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "RUAK Alarm" })
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return startSafe(intent, "Alarm set for %02d:%02d".format(hour, minute))
+        return startSafe(intent, "Alarm set for %02d:%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
     }
 
     fun setSystemTimer(seconds: Int, label: String = "RUAK Timer"): String {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, seconds.coerceAtLeast(1))
-            putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "RUAK Timer" })
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return startSafe(intent, "Timer started (${seconds}s)")
     }
 
+    fun scheduleRoutineNotification(title: String, timeLabel: String, actionSummary: String): Boolean {
+        val match = Regex("(\\d{1,2}):(\\d{2})").find(timeLabel) ?: return false
+        val hour = match.groupValues[1].toIntOrNull() ?: return false
+        val minute = match.groupValues[2].toIntOrNull() ?: return false
+        if (hour !in 0..23 || minute !in 0..59) return false
+
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+        }
+
+        return runCatching {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+            val reqCode = (title.hashCode() and 0x7FFF)
+            val intent = Intent(context, RoutineReminderReceiver::class.java).apply {
+                putExtra(RoutineReminderReceiver.EXTRA_TITLE, title)
+                putExtra(RoutineReminderReceiver.EXTRA_SUMMARY, actionSummary.ifBlank { "Scheduled for $timeLabel" })
+                putExtra(RoutineReminderReceiver.EXTRA_ID, reqCode)
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     fun searchContacts(query: String): List<ContactEntry> {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED
+        val granted = runCatching {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
         if (!granted) return emptyList()
 
         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
@@ -85,29 +124,37 @@ class TaskExecutor(private val context: Context) {
         return list.distinctBy { "${it.name}|${it.number.filter(Char::isDigit)}" }
     }
 
+    fun resolvePhoneNumber(recipient: String): String {
+        val raw = recipient.trim()
+        if (raw.isEmpty()) return ""
+        val digits = raw.filter { it.isDigit() }
+        if (digits.length >= 6 && raw.count { it.isLetter() } == 0) return raw
+        return searchContacts(raw).firstOrNull()?.number ?: raw
+    }
+
     fun callOrDial(input: String, directCall: Boolean = true): String {
         val raw = input.trim()
         if (raw.isEmpty()) return "Enter a name or phone number."
-        val isPhone = raw.any { it.isDigit() }
-        val resolved = if (isPhone) raw else searchContacts(raw).firstOrNull()?.number ?: raw
+        val resolved = resolvePhoneNumber(raw)
 
-        val canDirectCall = directCall && ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.CALL_PHONE
-        ) == PackageManager.PERMISSION_GRANTED
+        val canDirectCall = directCall && runCatching {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
 
-        val intent = Intent(if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL).apply {
+        val primary = Intent(if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL).apply {
             data = Uri.parse("tel:${Uri.encode(resolved)}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val fallback = Intent(Intent.ACTION_DIAL).apply {
+            data = Uri.parse("tel:${Uri.encode(resolved)}")
         }
         val label = if (canDirectCall) "Calling $resolved" else "Dialer opened for $resolved"
-        return startSafe(intent, label)
+        return if (safeLaunchIntent(context, primary, fallback)) label else "Dialer unavailable."
     }
 
     fun dialOrLookup(input: String): String = callOrDial(input, directCall = false)
 
     fun setTorch(enabled: Boolean): Pair<Boolean, String> {
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        val cm = runCatching { context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager }.getOrNull()
             ?: return false to "Flashlight unavailable."
         return runCatching {
             val camId = cm.cameraIdList.firstOrNull { id ->
@@ -116,7 +163,7 @@ class TaskExecutor(private val context: Context) {
             } ?: return false to "No flash hardware found."
             cm.setTorchMode(camId, enabled)
             torchEnabled = enabled
-            enabled to if (enabled) "Flashlight on." else "Flashlight off."
+            enabled to if (enabled) "Flashlight ON" else "Flashlight OFF"
         }.getOrElse {
             torchEnabled to "Could not toggle flashlight."
         }
@@ -152,41 +199,46 @@ class TaskExecutor(private val context: Context) {
     }
 
     fun launchApp(nameOrPkg: String): String {
-        val q = nameOrPkg.trim().lowercase(Locale.ROOT)
+        val raw = nameOrPkg.trim()
+        val q = raw.lowercase(Locale.ROOT)
+        val aliasKeywords = APP_NICKNAMES[q] ?: listOf(q)
         val pm = context.packageManager
 
-        pm.getLaunchIntentForPackage(nameOrPkg.trim())?.let { direct ->
-            direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return startSafe(direct, "Opened ${nameOrPkg.trim()}")
+        pm.getLaunchIntentForPackage(raw)?.let { direct ->
+            return startSafe(direct, "Opened $raw")
         }
 
-        val match = getPopularInstalledApps().firstOrNull {
-            it.label.lowercase(Locale.ROOT).contains(q) || it.packageName.lowercase(Locale.ROOT).contains(q)
-        } ?: return "App not found: $nameOrPkg"
+        val apps = getPopularInstalledApps()
+        val match = apps.firstOrNull { app ->
+            val lbl = app.label.lowercase(Locale.ROOT)
+            val pkg = app.packageName.lowercase(Locale.ROOT)
+            aliasKeywords.any { kw -> lbl == kw || lbl.contains(kw) || pkg.contains(kw) }
+        } ?: return "App not found: $raw"
 
-        val intent = pm.getLaunchIntentForPackage(match.packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } ?: return "Could not open ${match.label}"
+        val intent = pm.getLaunchIntentForPackage(match.packageName)
+            ?: return "Could not open ${match.label}"
         return startSafe(intent, "Opened ${match.label}")
     }
 
-    fun isNetworkConnected(): Boolean {
+    fun isNetworkConnected(): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
+    }.getOrDefault(false)
 
     fun readTelemetry(): DeviceTelemetry {
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryIntent = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
         val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else 0
 
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val am = runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
         val mediaCur = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
         val mediaMax = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 1
         val ringCur = am?.getStreamVolume(AudioManager.STREAM_RING) ?: 0
@@ -204,8 +256,25 @@ class TaskExecutor(private val context: Context) {
 
     fun setRingVolumePercent(percent: Int): Int = setStreamVolume(AudioManager.STREAM_RING, percent)
 
+    fun adjustVolume(streamName: String, levelPercent: Int?, direction: String): Int {
+        val stream = if (streamName.equals("RING", ignoreCase = true)) AudioManager.STREAM_RING else AudioManager.STREAM_MUSIC
+        if (levelPercent != null) return setStreamVolume(stream, levelPercent)
+        val am = runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull() ?: return 0
+        val cur = am.getStreamVolume(stream)
+        val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
+        val currentPct = (cur * 100) / max
+        val nextPct = when (direction.uppercase(Locale.ROOT)) {
+            "UP" -> (currentPct + 18).coerceAtMost(100)
+            "DOWN" -> (currentPct - 18).coerceAtLeast(0)
+            "MUTE", "SILENT" -> 0
+            "MAX", "FULL" -> 100
+            else -> currentPct
+        }
+        return setStreamVolume(stream, nextPct)
+    }
+
     private fun setStreamVolume(stream: Int, percent: Int): Int {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0
+        val am = runCatching { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull() ?: return 0
         val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
         val target = ((percent.coerceIn(0, 100) / 100f) * max).toInt()
         runCatching { am.setStreamVolume(stream, target, 0) }
@@ -213,17 +282,26 @@ class TaskExecutor(private val context: Context) {
     }
 
     fun openSettingsPanel(kind: String): String {
-        val intent = when (kind) {
-            "wifi" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val k = kind.trim().lowercase(Locale.ROOT)
+        val primary = when (k) {
+            "wifi", "wi-fi" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 Intent(Settings.Panel.ACTION_WIFI)
             } else Intent(Settings.ACTION_WIFI_SETTINGS)
             "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
             "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
-            "power" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            "power", "battery" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
             else -> Intent(Settings.ACTION_SETTINGS)
-        }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        return startSafe(intent, "Opened $kind settings")
+        }
+        val fallback = when (k) {
+            "wifi", "wi-fi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            else -> Intent(Settings.ACTION_SETTINGS)
+        }
+        return if (safeLaunchIntent(context, primary, fallback, Intent(Settings.ACTION_SETTINGS))) {
+            "Opened ${k.replaceFirstChar { it.uppercase() }} settings"
+        } else {
+            "Settings unavailable."
+        }
     }
 
     fun openWebSearch(queryOrUrl: String): String {
@@ -231,37 +309,51 @@ class TaskExecutor(private val context: Context) {
         if (q.isEmpty()) return "Enter a search query or URL."
         val targetUrl = if (q.startsWith("http://") || q.startsWith("https://")) q
         else "https://www.google.com/search?q=${URLEncoder.encode(q, Charsets.UTF_8.name())}"
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return startSafe(intent, "Opened browser")
+        return startSafe(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)), "Opened browser")
     }
 
-    fun openWhatsAppDraft(phone: String, message: String): String {
-        val digits = phone.filter { it.isDigit() }
+    fun openWhatsAppDraft(recipient: String, message: String): String {
+        val resolved = resolvePhoneNumber(recipient)
+        val digits = resolved.filter { it.isDigit() }
         val encoded = URLEncoder.encode(message.trim(), Charsets.UTF_8.name())
-        val uri = if (digits.isNotEmpty()) Uri.parse("https://wa.me/$digits?text=$encoded")
+        val uri = if (digits.length >= 6) Uri.parse("https://wa.me/$digits?text=$encoded")
         else Uri.parse("https://api.whatsapp.com/send?text=$encoded")
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val primary = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.whatsapp")
         }
-        return startSafe(intent, "WhatsApp draft opened")
+        val fallback = Intent(Intent.ACTION_VIEW, uri)
+        return if (safeLaunchIntent(context, primary, fallback)) "WhatsApp draft opened" else "WhatsApp unavailable."
     }
 
-    fun openSmsDraft(phone: String, message: String): String {
-        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phone.trim())}")).apply {
+    fun openSmsDraft(recipient: String, message: String): String {
+        val resolved = resolvePhoneNumber(recipient)
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(resolved)}")).apply {
             putExtra("sms_body", message.trim())
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return startSafe(intent, "SMS draft opened")
     }
 
     private fun startSafe(intent: Intent, successMessage: String): String {
-        return runCatching {
-            context.startActivity(intent)
-            successMessage
-        }.getOrElse {
-            "Action unavailable."
-        }
+        return if (safeLaunchIntent(context, intent)) successMessage else "Action unavailable."
+    }
+
+    companion object {
+        private val APP_NICKNAMES = mapOf(
+            "wa" to listOf("whatsapp"),
+            "whatsapp" to listOf("whatsapp"),
+            "yt" to listOf("youtube"),
+            "youtube" to listOf("youtube"),
+            "insta" to listOf("instagram"),
+            "ig" to listOf("instagram"),
+            "instagram" to listOf("instagram"),
+            "chrome" to listOf("chrome"),
+            "browser" to listOf("chrome", "browser"),
+            "camera" to listOf("camera"),
+            "gallery" to listOf("gallery", "photos"),
+            "photos" to listOf("photos", "gallery"),
+            "spotify" to listOf("spotify"),
+            "settings" to listOf("settings"),
+            "maps" to listOf("maps")
+        )
     }
 }

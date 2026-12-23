@@ -97,18 +97,19 @@ fun HomeScreen(
     onToggleAutoTalk: () -> Unit,
     onNavigate: (AkScreen) -> Unit,
     onMicClick: () -> Unit,
+    onCoreTap: () -> Unit,
     onSendMessage: (String) -> Unit
 ) {
     val palette = akPalette()
     var showChatSheet by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
-    // Real runtime status binding — never fake READY/ONLINE without key
+    // Real runtime status binding — never fake READY/ONLINE without active provider key
     val statusBadge = when (state.voiceState) {
         VoiceState.LISTENING -> RuakStatusBadge.LISTENING
         VoiceState.THINKING -> RuakStatusBadge.THINKING
         VoiceState.SPEAKING -> RuakStatusBadge.SPEAKING
-        VoiceState.IDLE, VoiceState.CALM -> if (state.hasGeminiKey) RuakStatusBadge.STANDBY else RuakStatusBadge.KEY_REQUIRED
+        VoiceState.IDLE, VoiceState.CALM -> if (state.hasActiveAiKey) RuakStatusBadge.STANDBY else RuakStatusBadge.KEY_REQUIRED
     }
     val statusColor = when (statusBadge) {
         RuakStatusBadge.KEY_REQUIRED -> palette.warning
@@ -214,7 +215,7 @@ fun HomeScreen(
             }
         }
 
-        // 2. CENTERPIECE HERO — LIVING KINETIC ASTROLABE CORE
+        // 2. CENTERPIECE HERO — LIVING KINETIC ASTROLABE CORE (Tap to barge-in when speaking)
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -228,6 +229,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
                     .aspectRatio(1f)
+                    .clickable(enabled = state.voiceState == VoiceState.SPEAKING) { onCoreTap() }
             )
         }
 
@@ -246,24 +248,60 @@ fun HomeScreen(
             enter = fadeIn(tween(240)) + expandVertically(),
             exit = fadeOut(tween(180)) + shrinkVertically()
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 10.dp)
-                    .clickable { showChatSheet = true },
-                contentAlignment = Alignment.Center
+                    .padding(top = 4.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = latestReply.orEmpty(),
-                    fontFamily = Exo2Font,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                    color = palette.textPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showChatSheet = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = latestReply.orEmpty(),
+                        fontFamily = Exo2Font,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        color = palette.textPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+                }
+                val fb = state.lastActionFeedback
+                if (fb != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(AkShapes.Control)
+                            .background(palette.surface)
+                            .border(1.dp, palette.accent.copy(alpha = 0.55f), AkShapes.Control)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                        )
+                        Text(
+                            text = "${fb.badge} • ${fb.detail}",
+                            fontFamily = OxaniumFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp,
+                            color = palette.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
 

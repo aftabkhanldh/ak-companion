@@ -6,14 +6,19 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.aftabkhan.akcompanion.core.model.AiProviderType
 import com.aftabkhan.akcompanion.core.model.AvatarType
 import com.aftabkhan.akcompanion.core.model.CompanionMode
 import com.aftabkhan.akcompanion.core.model.EnvironmentTheme
 import com.aftabkhan.akcompanion.core.model.PauseSensitivity
+import com.aftabkhan.akcompanion.core.model.ThirdPartyPreset
+import com.aftabkhan.akcompanion.core.model.ThirdPartyProfile
 import com.aftabkhan.akcompanion.core.model.VoiceConfig
 import com.aftabkhan.akcompanion.core.model.VoiceTone
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.akDataStore by preferencesDataStore(name = "ak_preferences")
 
@@ -34,7 +39,13 @@ data class AkSettingsState(
     val biometricVaultLock: Boolean = false,
     val smartFallback429: Boolean = true,
     val voiceConfig: VoiceConfig = VoiceConfig(),
-    val geminiModel: String = "gemini-2.5-flash"
+    val geminiModel: String = "gemini-2.5-flash",
+    val activeAiProvider: AiProviderType = AiProviderType.GEMINI,
+    val autoFallbackToThirdParty: Boolean = true,
+    val cachedGeminiModels: List<String> = emptyList(),
+    val thirdPartyProfiles: List<ThirdPartyProfile> = emptyList(),
+    val activeThirdPartyProfileId: String = "",
+    val cachedThirdPartyModels: List<String> = emptyList()
 )
 
 class AkPreferences(private val context: Context) {
@@ -61,9 +72,17 @@ class AkPreferences(private val context: Context) {
         val VOICE_LOCALE = stringPreferencesKey("voice_locale")
         val PAUSE_SENSITIVITY = stringPreferencesKey("pause_sensitivity")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
+        val ACTIVE_AI_PROVIDER = stringPreferencesKey("active_ai_provider")
+        val AUTO_FALLBACK_TP = booleanPreferencesKey("auto_fallback_to_third_party")
+        val CACHED_GEMINI_MODELS = stringPreferencesKey("cached_gemini_models_json")
+        val TP_PROFILES = stringPreferencesKey("third_party_profiles_json")
+        val ACTIVE_TP_ID = stringPreferencesKey("active_third_party_profile_id")
+        val CACHED_TP_MODELS = stringPreferencesKey("cached_third_party_models_json")
     }
 
     val settingsFlow: Flow<AkSettingsState> = context.akDataStore.data.map { p ->
+        val profiles = decodeProfiles(p[Keys.TP_PROFILES])
+        val activeTpId = p[Keys.ACTIVE_TP_ID].orEmpty().ifBlank { profiles.firstOrNull()?.id.orEmpty() }
         AkSettingsState(
             theme = mapTheme(p[Keys.THEME]),
             avatar = mapAvatar(p[Keys.AVATAR]),
@@ -85,12 +104,20 @@ class AkPreferences(private val context: Context) {
                 pitch = (p[Keys.VOICE_PITCH] ?: 0.96f).coerceIn(0.75f, 1.35f),
                 tone = p[Keys.VOICE_TONE]?.let { runCatching { VoiceTone.valueOf(it) }.getOrNull() }
                     ?: VoiceTone.GROUNDED,
-                localeTag = p[Keys.VOICE_LOCALE] ?: "en-IN",
+                localeTag = p[Keys.VOICE_LOCALE] ?: "hi-IN",
                 pauseSensitivity = p[Keys.PAUSE_SENSITIVITY]?.let {
                     runCatching { PauseSensitivity.valueOf(it) }.getOrNull()
                 } ?: PauseSensitivity.BALANCED
             ),
-            geminiModel = p[Keys.GEMINI_MODEL]?.ifBlank { "gemini-2.5-flash" } ?: "gemini-2.5-flash"
+            geminiModel = normalizeModelId(p[Keys.GEMINI_MODEL]),
+            activeAiProvider = p[Keys.ACTIVE_AI_PROVIDER]?.let {
+                runCatching { AiProviderType.valueOf(it) }.getOrNull()
+            } ?: AiProviderType.GEMINI,
+            autoFallbackToThirdParty = p[Keys.AUTO_FALLBACK_TP] ?: true,
+            cachedGeminiModels = decodeStringList(p[Keys.CACHED_GEMINI_MODELS]),
+            thirdPartyProfiles = profiles,
+            activeThirdPartyProfileId = activeTpId,
+            cachedThirdPartyModels = decodeStringList(p[Keys.CACHED_TP_MODELS])
         )
     }
 
@@ -125,6 +152,67 @@ class AkPreferences(private val context: Context) {
         else -> runCatching { CompanionMode.valueOf(raw) }.getOrDefault(CompanionMode.COMPANION)
     }
 
+    private fun normalizeModelId(raw: String?): String =
+        raw.orEmpty().trim().replace(Regex("^(models/)+"), "").trim().ifBlank { "gemini-2.5-flash" }
+
+    private fun decodeStringList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringList(list: List<String>): String = JSONArray().apply {
+        list.distinct().forEach { put(it) }
+    }.toString()
+
+    private fun decodeProfiles(raw: String?): List<ThirdPartyProfile> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    val baseUrl = o.optString("baseUrl").trim()
+                    if (id.isEmpty()) continue
+                    val preset = runCatching {
+                        ThirdPartyPreset.valueOf(o.optString("preset", ThirdPartyPreset.CUSTOM.name))
+                    }.getOrDefault(ThirdPartyPreset.CUSTOM)
+                    add(
+                        ThirdPartyProfile(
+                            id = id,
+                            label = o.optString("label").ifBlank { preset.displayName },
+                            preset = preset,
+                            baseUrl = baseUrl.ifBlank { preset.defaultBaseUrl },
+                            model = o.optString("model").trim()
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeProfiles(list: List<ThirdPartyProfile>): String = JSONArray().apply {
+        list.forEach { p ->
+            put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("label", p.label)
+                    put("preset", p.preset.name)
+                    put("baseUrl", p.baseUrl)
+                    put("model", p.model)
+                }
+            )
+        }
+    }.toString()
+
     suspend fun setTheme(theme: EnvironmentTheme) { context.akDataStore.edit { it[Keys.THEME] = theme.name } }
     suspend fun setAvatar(avatar: AvatarType) { context.akDataStore.edit { it[Keys.AVATAR] = avatar.name } }
     suspend fun setMode(mode: CompanionMode) { context.akDataStore.edit { it[Keys.MODE] = mode.name } }
@@ -140,7 +228,13 @@ class AkPreferences(private val context: Context) {
     suspend fun setHapticFeedback(enabled: Boolean) { context.akDataStore.edit { it[Keys.HAPTIC_FEEDBACK] = enabled } }
     suspend fun setBiometricVaultLock(enabled: Boolean) { context.akDataStore.edit { it[Keys.BIOMETRIC_LOCK] = enabled } }
     suspend fun setSmartFallback429(enabled: Boolean) { context.akDataStore.edit { it[Keys.SMART_FALLBACK_429] = enabled } }
-    suspend fun setGeminiModel(model: String) { context.akDataStore.edit { it[Keys.GEMINI_MODEL] = model.trim().ifBlank { "gemini-2.5-flash" } } }
+    suspend fun setGeminiModel(model: String) { context.akDataStore.edit { it[Keys.GEMINI_MODEL] = normalizeModelId(model) } }
+    suspend fun setActiveAiProvider(provider: AiProviderType) { context.akDataStore.edit { it[Keys.ACTIVE_AI_PROVIDER] = provider.name } }
+    suspend fun setAutoFallbackToThirdParty(enabled: Boolean) { context.akDataStore.edit { it[Keys.AUTO_FALLBACK_TP] = enabled } }
+    suspend fun setCachedGeminiModels(models: List<String>) { context.akDataStore.edit { it[Keys.CACHED_GEMINI_MODELS] = encodeStringList(models) } }
+    suspend fun setThirdPartyProfiles(profiles: List<ThirdPartyProfile>) { context.akDataStore.edit { it[Keys.TP_PROFILES] = encodeProfiles(profiles) } }
+    suspend fun setActiveThirdPartyProfileId(id: String) { context.akDataStore.edit { it[Keys.ACTIVE_TP_ID] = id } }
+    suspend fun setCachedThirdPartyModels(models: List<String>) { context.akDataStore.edit { it[Keys.CACHED_TP_MODELS] = encodeStringList(models) } }
 
     suspend fun setVoiceConfig(config: VoiceConfig) {
         context.akDataStore.edit {

@@ -136,6 +136,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- Routine & Reminder Receiver -->
+        <receiver
+            android:name=".core.system.RoutineReminderReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <!-- Device Administrator for Tactical Screen Lock -->
         <receiver
             android:name=".core.system.RuakDeviceAdminReceiver"

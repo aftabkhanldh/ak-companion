@@ -1,8 +1,9 @@
 /**
- * RUAK Local Storage Persistence (Part 3 Final) — Clean empty starts, zero fake seed data.
+ * RUAK Local Storage Persistence (Backend Step 1) — Multi-key Gemini + 3rd-party profiles, clean empty starts.
  */
 window.RUAKStore = (function () {
   const { normalizeCategory } = window.RUAKConfig;
+  const MAX_GEMINI_KEYS = 5;
   const KEYS = {
     MEMORIES: 'ruak_p1_memories_v1',
     TASKS: 'ruak_p1_tasks_v1',
@@ -11,11 +12,18 @@ window.RUAKStore = (function () {
     SETTINGS: 'ruak_p1_settings_v1',
     PERMISSIONS: 'ruak_p2_permissions_v1',
     CHAT: 'ruak_p1_chat_v1',
-    API_KEY: 'ruak_p1_gemini_key'
+    API_KEY: 'ruak_p1_gemini_key',
+    GEMINI_KEYS: 'ruak_b1_gemini_keys_v1',
+    TP_KEYS: 'ruak_b1_tp_keys_v1'
   };
 
   function nowIso() { return new Date().toISOString(); }
   function makeId(p) { return `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`; }
+  function maskKey(k) {
+    const s = String(k || '').trim();
+    if (s.length <= 8) return s ? '••••' : '';
+    return `${s.slice(0, 4)}…${s.slice(-4)}`;
+  }
 
   const DEFAULT_SETTINGS = {
     themeId: 'chrono_obsidian',
@@ -25,7 +33,7 @@ window.RUAKStore = (function () {
     voiceSpeed: 1.0,
     voicePitch: 0.96,
     voiceTone: 'Grounded',
-    voiceLang: 'en-IN',
+    voiceLang: 'hi-IN',
     pauseSensitivity: 'Balanced',
     autoTalk: false,
     lowPowerMode: false,
@@ -38,7 +46,13 @@ window.RUAKStore = (function () {
     hapticFeedback: true,
     biometricVaultLock: false,
     smartFallback429: true,
-    geminiModel: 'gemini-2.5-flash'
+    activeAiProvider: 'gemini',
+    autoFallbackToThirdParty: true,
+    geminiModel: 'gemini-2.5-flash',
+    cachedGeminiModels: [],
+    thirdPartyProfiles: [],
+    activeThirdPartyProfileId: '',
+    cachedThirdPartyModels: []
   };
 
   const DEFAULT_PERMISSIONS = {
@@ -68,6 +82,59 @@ window.RUAKStore = (function () {
     try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
   }
 
+  // Seamless migration from single legacy Gemini key
+  function getGeminiKeys() {
+    let arr = readJson(KEYS.GEMINI_KEYS, null);
+    if (!Array.isArray(arr)) {
+      const legacy = (() => { try { return (localStorage.getItem(KEYS.API_KEY) || '').trim(); } catch { return ''; } })();
+      arr = legacy ? [{ id: 'gem_legacy_1', label: 'Key 1', apiKey: legacy }] : [];
+      if (arr.length) writeJson(KEYS.GEMINI_KEYS, arr);
+    }
+    return arr.filter(x => x && x.apiKey && String(x.apiKey).trim()).slice(0, MAX_GEMINI_KEYS);
+  }
+  function saveGeminiKeys(list) {
+    const clean = list.slice(0, MAX_GEMINI_KEYS);
+    writeJson(KEYS.GEMINI_KEYS, clean);
+    try {
+      if (clean.length) localStorage.setItem(KEYS.API_KEY, clean[0].apiKey);
+      else localStorage.removeItem(KEYS.API_KEY);
+    } catch {}
+    return clean;
+  }
+
+  function getTpKeyMap() { return readJson(KEYS.TP_KEYS, {}) || {}; }
+  function getThirdPartyKey(profileId) { return profileId ? String(getTpKeyMap()[profileId] || '').trim() : ''; }
+  function setThirdPartyKey(profileId, key) {
+    if (!profileId) return;
+    const map = getTpKeyMap();
+    const clean = String(key || '').trim();
+    if (clean) map[profileId] = clean; else delete map[profileId];
+    writeJson(KEYS.TP_KEYS, map);
+  }
+  function removeThirdPartyKey(profileId) { setThirdPartyKey(profileId, ''); }
+
+  function getSettings() {
+    const merged = Object.assign({}, DEFAULT_SETTINGS, readJson(KEYS.SETTINGS, {}));
+    merged.themeId = migrateTheme(merged.themeId);
+    merged.avatarId = migrateAvatar(merged.avatarId);
+    merged.voiceSpeed = Math.max(0.75, Math.min(1.50, Number(merged.voiceSpeed) || 1.0));
+    merged.voicePitch = Math.max(0.75, Math.min(1.35, Number(merged.voicePitch) || 0.96));
+    merged.geminiModel = String(merged.geminiModel || 'gemini-2.5-flash').trim().replace(/^(models\/)+/, '') || 'gemini-2.5-flash';
+    if (!Array.isArray(merged.cachedGeminiModels)) merged.cachedGeminiModels = [];
+    if (!Array.isArray(merged.thirdPartyProfiles)) merged.thirdPartyProfiles = [];
+    if (!Array.isArray(merged.cachedThirdPartyModels)) merged.cachedThirdPartyModels = [];
+    return merged;
+  }
+
+  function hasActiveKey() {
+    const s = getSettings();
+    if (s.activeAiProvider === 'third_party') {
+      const p = s.thirdPartyProfiles.find(x => x.id === s.activeThirdPartyProfileId) || s.thirdPartyProfiles[0];
+      return Boolean(p && p.baseUrl && p.model && getThirdPartyKey(p.id));
+    }
+    return getGeminiKeys().length > 0;
+  }
+
   function listMemories() {
     return readJson(KEYS.MEMORIES, [])
       .map(m => Object.assign({}, m, { category: normalizeCategory(m.category) }))
@@ -78,18 +145,14 @@ window.RUAKStore = (function () {
   }
 
   return {
-    getSettings: () => {
-      const merged = Object.assign({}, DEFAULT_SETTINGS, readJson(KEYS.SETTINGS, {}));
-      merged.themeId = migrateTheme(merged.themeId);
-      merged.avatarId = migrateAvatar(merged.avatarId);
-      merged.voiceSpeed = Math.max(0.75, Math.min(1.50, Number(merged.voiceSpeed) || 1.0));
-      merged.voicePitch = Math.max(0.75, Math.min(1.35, Number(merged.voicePitch) || 0.96));
-      return merged;
-    },
+    MAX_GEMINI_KEYS,
+    maskKey,
+    getSettings,
     saveSettings: (patch) => {
-      const next = Object.assign({}, DEFAULT_SETTINGS, readJson(KEYS.SETTINGS, {}), patch);
+      const next = Object.assign({}, getSettings(), patch);
       next.themeId = migrateTheme(next.themeId);
       next.avatarId = migrateAvatar(next.avatarId);
+      next.geminiModel = String(next.geminiModel || 'gemini-2.5-flash').trim().replace(/^(models\/)+/, '') || 'gemini-2.5-flash';
       writeJson(KEYS.SETTINGS, next);
       return next;
     },
@@ -101,35 +164,51 @@ window.RUAKStore = (function () {
       return next;
     },
 
-    getApiKey: () => { try { return localStorage.getItem(KEYS.API_KEY) || ''; } catch { return ''; } },
+    // Multi-key Gemini
+    getGeminiKeys,
+    addOrUpdateGeminiKey: (apiKey, label) => {
+      const clean = String(apiKey || '').trim();
+      if (!clean) throw new Error('API key is empty.');
+      const cur = getGeminiKeys();
+      const dup = cur.findIndex(x => x.apiKey === clean);
+      if (dup >= 0) {
+        if (label && label.trim()) cur[dup].label = label.trim();
+        saveGeminiKeys(cur);
+        return cur[dup];
+      }
+      if (cur.length >= MAX_GEMINI_KEYS) throw new Error(`Maximum ${MAX_GEMINI_KEYS} Gemini keys allowed.`);
+      const item = { id: makeId('gem'), label: (label || '').trim() || `Key ${cur.length + 1}`, apiKey: clean };
+      cur.push(item);
+      saveGeminiKeys(cur);
+      return item;
+    },
+    removeGeminiKey: (id) => saveGeminiKeys(getGeminiKeys().filter(x => x.id !== id)),
+    promoteGeminiKey: (id) => {
+      const cur = getGeminiKeys();
+      const idx = cur.findIndex(x => x.id === id);
+      if (idx > 0) { const [item] = cur.splice(idx, 1); cur.unshift(item); saveGeminiKeys(cur); }
+    },
+    clearAllGeminiKeys: () => saveGeminiKeys([]),
+    getApiKey: () => (getGeminiKeys()[0] ? getGeminiKeys()[0].apiKey : ''),
     setApiKey: (key) => {
-      try {
-        if (key && key.trim()) localStorage.setItem(KEYS.API_KEY, key.trim());
-        else localStorage.removeItem(KEYS.API_KEY);
-      } catch {}
+      const clean = String(key || '').trim();
+      if (!clean) saveGeminiKeys([]);
+      else saveGeminiKeys([{ id: 'gem_1', label: 'Key 1', apiKey: clean }]);
     },
 
+    // 3rd-party keys
+    getThirdPartyKey,
+    setThirdPartyKey,
+    removeThirdPartyKey,
+    hasActiveKey,
+
     listMemories,
-    getRelevantContext: (query, limit = 8) => {
+    getPromptMemories: () => {
       const all = listMemories();
-      if (!all.length) return [];
-      const pinned = all.filter(m => m.is_pinned).slice(0, limit);
-      const tokens = new Set(String(query || '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length >= 3));
-      if (!tokens.size || pinned.length >= limit) return pinned;
+      const pinned = all.filter(m => m.is_pinned);
       const pinnedIds = new Set(pinned.map(m => m.id));
-      const matched = all
-        .filter(m => !pinnedIds.has(m.id))
-        .map(m => {
-          const hay = `${m.category} ${m.title} ${m.content}`.toLowerCase();
-          let hits = 0;
-          tokens.forEach(tok => { if (hay.includes(tok)) hits++; });
-          return { m, hits };
-        })
-        .filter(x => x.hits > 0)
-        .sort((a, b) => b.hits - a.hits)
-        .slice(0, limit - pinned.length)
-        .map(x => x.m);
-      return pinned.concat(matched);
+      const recent = all.filter(m => !pinnedIds.has(m.id)).slice(0, 6);
+      return { pinned, recent };
     },
     addMemory: ({ category, title, content, is_pinned = false }) => {
       const all = readJson(KEYS.MEMORIES, []);
@@ -170,7 +249,6 @@ window.RUAKStore = (function () {
     toggleRoutine: (id) => writeJson(KEYS.ROUTINES, readJson(KEYS.ROUTINES, []).map(r => r.id === id ? Object.assign({}, r, { isEnabled: !r.isEnabled }) : r)),
     deleteRoutine: (id) => writeJson(KEYS.ROUTINES, readJson(KEYS.ROUTINES, []).filter(r => r.id !== id)),
 
-    // Conversation Sessions
     listSessions: () => readJson(KEYS.SESSIONS, []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
     upsertSession: ({ id, mode, messages, createdAt }) => {
       if (!messages || !messages.length) return;
@@ -196,7 +274,7 @@ window.RUAKStore = (function () {
 
     exportBackup: () => JSON.stringify({
       app: 'RUAK',
-      version: '1.0',
+      version: '1.0.2',
       exportedAt: Date.now(),
       memories: listMemories(),
       tasks: readJson(KEYS.TASKS, []),

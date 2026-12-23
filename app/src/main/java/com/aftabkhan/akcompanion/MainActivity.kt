@@ -44,6 +44,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
+import com.aftabkhan.akcompanion.core.model.VoiceState
 import com.aftabkhan.akcompanion.ui.components.AnimatedBackgroundCanvas
 import com.aftabkhan.akcompanion.ui.components.BottomDock
 import com.aftabkhan.akcompanion.ui.components.RuakDrawerSheet
@@ -357,6 +358,11 @@ private fun RuakRootShell(
                                 onToggleAutoTalk = vm::toggleAutoTalk,
                                 onNavigate = vm::navigate,
                                 onMicClick = onRequestVoiceInput,
+                                onCoreTap = {
+                                    if (state.voiceState == VoiceState.SPEAKING) {
+                                        vm.interruptAndListen()
+                                    }
+                                },
                                 onSendMessage = vm::sendUserMessage
                             )
                             AkRoute.MORPH_LAB, AkRoute.ENVIRONMENTS, AkRoute.VOICE_LAB -> StudioScreen(
@@ -418,10 +424,21 @@ private fun RuakRootShell(
                                 state = state,
                                 onBackHome = { vm.navigateRoute(AkRoute.HOME_HUD) },
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
-                                onSaveConfig = vm::saveGeminiConfig,
-                                onTestConnection = vm::testAiConnection,
-                                onClearKey = vm::clearGeminiKey,
-                                onToggleSmartFallback = vm::toggleSmartFallback429
+                                onSelectActiveProvider = vm::setActiveAiProvider,
+                                onToggleAutoFallbackTp = vm::toggleAutoFallbackToThirdParty,
+                                onToggleSmartFallback429 = vm::toggleSmartFallback429,
+                                onAddGeminiKey = vm::addGeminiKey,
+                                onRemoveGeminiKey = vm::removeGeminiKey,
+                                onPromoteGeminiKey = vm::promoteGeminiKey,
+                                onClearAllGeminiKeys = vm::clearAllGeminiKeys,
+                                onSaveGeminiModel = vm::saveGeminiModel,
+                                onRefreshGeminiModels = vm::refreshGeminiModels,
+                                onTestGeminiConnection = vm::testGeminiConnection,
+                                onSaveThirdPartyProfile = vm::saveThirdPartyProfile,
+                                onSelectThirdPartyProfile = vm::selectThirdPartyProfile,
+                                onDeleteThirdPartyProfile = vm::deleteThirdPartyProfile,
+                                onFetchThirdPartyModels = vm::fetchThirdPartyModels,
+                                onTestThirdPartyConnection = vm::testThirdPartyConnection
                             )
                             AkRoute.PERMISSIONS -> PermissionsScreen(
                                 state = state,

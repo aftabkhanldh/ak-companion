@@ -28,9 +28,19 @@
   let expandedChapter = null;
   let nazmEnglish = false;
   let viewingSessionId = null;
-  let aiStatus = Store.getApiKey() ? 'SAVED' : 'KEY_REQUIRED';
-  let aiDetail = Store.getApiKey() ? 'Tap Test Connection to verify live access.' : 'Add your Gemini API key to enable cloud replies.';
+  let aiTab = settings.activeAiProvider || 'gemini';
+  let tpEditingId = settings.activeThirdPartyProfileId || null;
+  let tpDraftPreset = 'GROQ';
+  let tpDraftLabel = 'Groq';
+  let tpDraftUrl = 'https://api.groq.com/openai/v1';
+  let tpDraftModel = '';
+  let tpModelFilter = '';
+  let aiStatus = Store.hasActiveKey() ? 'SAVED' : 'KEY_REQUIRED';
+  let aiDetail = Store.hasActiveKey() ? 'Tap Test Connection to verify live access.' : 'Add a Gemini or 3rd-party API key to enable live replies.';
   let aiTesting = false;
+  let aiFetchingModels = false;
+  let lastActionFeedback = null;
+  let autoTalkLoopTimer = null;
   let confirmCallback = null;
   let toastTimer = null;
   let splashRaf = null;
@@ -137,7 +147,7 @@
   function updateStatusCapsule() {
     const cap = $('#status-capsule');
     const lbl = $('#status-label');
-    const hasKey = Boolean(Store.getApiKey());
+    const hasKey = Store.hasActiveKey();
     let text = 'KEY REQUIRED';
     let cls = 'status-capsule';
     if (voiceState === 'listening') { text = 'LISTENING'; cls += ' listening'; }
@@ -404,6 +414,16 @@
       slot.textContent = '';
       slot.classList.remove('visible');
     }
+    const pill = $('#action-feedback-pill');
+    if (pill) {
+      if (settings.showLiveTranscript && lastReply && lastActionFeedback && lastActionFeedback.badge) {
+        pill.textContent = `${lastActionFeedback.badge} • ${lastActionFeedback.detail}`;
+        pill.classList.add('visible');
+      } else {
+        pill.textContent = '';
+        pill.classList.remove('visible');
+      }
+    }
   }
 
   function renderChat() {
@@ -442,93 +462,222 @@
     if (show) { renderChat(); setTimeout(() => $('#chat-input').focus(), 200); }
   }
 
-  async function handleUserMessage(raw) {
+  function executeStructuredAction(action) {
+    if (!action || !action.type || action.type === 'NONE') return null;
+    const type = String(action.type).toUpperCase();
+    const pr = action.params || {};
+    if (type === 'TORCH_ON' || type === 'TORCH_OFF') {
+      const on = Tasks.toggleTorch(type === 'TORCH_ON');
+      syncTorchUi(on);
+      return { badge: 'EXECUTED', detail: on ? 'Flashlight ON' : 'Flashlight OFF', reply: on ? 'Flashlight on kar di.' : 'Flashlight band kar di.', speak: on ? 'टॉर्च ऑन कर दी।' : 'टॉर्च बंद कर दी।' };
+    }
+    if (type === 'SET_TIMER') {
+      const sec = Math.max(1, parseInt(pr.seconds || '300', 10) || 300);
+      const disp = sec >= 60 && sec % 60 === 0 ? `${sec / 60} min` : `${sec}s`;
+      Tasks.setTimer(sec, updateTimerUi);
+      Tasks.startTimer(updateTimerUi, () => { showToast('Timer complete'); speakOut('Timer poora ho gaya, Aftab.', 'टाइमर पूरा हो गया अफ़ताब।'); });
+      return { badge: 'EXECUTED', detail: `Timer • ${disp}`, reply: `Timer set hai: ${disp}.`, speak: `${disp} का टाइमर लगा दिया है।` };
+    }
+    if (type === 'SET_ALARM') {
+      const h = Math.max(0, Math.min(23, parseInt(pr.hour || '7', 10) || 7));
+      const m = Math.max(0, Math.min(59, parseInt(pr.minute || '0', 10) || 0));
+      const lbl = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      return { badge: 'EXECUTED', detail: `Alarm • ${lbl} (APK)`, reply: `Alarm preview set: ${lbl}.`, speak: `${lbl} का अलार्म सेट कर दिया।` };
+    }
+    if (type === 'CREATE_NOTE') {
+      const txt = [pr.title, pr.content].filter(Boolean).join(': ').trim();
+      if (txt) { Store.addTask(txt); renderTasks(); refreshTaskSubtitles(); }
+      return { badge: 'SAVED', detail: 'Notes & Checklists', reply: `Notes mein add kar diya: "${txt}"`, speak: 'नोट्स में सेव कर दिया।' };
+    }
+    if (type === 'CREATE_ROUTINE') {
+      const title = (pr.title || 'Reminder').trim();
+      const time = (pr.time || 'Anytime').trim();
+      Store.addRoutine({ title, timeLabel: time, actionHint: pr.actionSummary || 'Reminder' });
+      renderRoutines(); refreshTaskSubtitles();
+      return { badge: 'SAVED', detail: `Routine • ${time}`, reply: `Routine save kar diya: ${title}.`, speak: 'रूटीन सेव कर दिया।' };
+    }
+    if (type === 'SAVE_MEMORY') {
+      const content = (pr.content || '').trim();
+      if (content) {
+        Store.addMemory({ category: pr.category || 'Notes', title: (pr.title || content.slice(0, 36)).trim(), content, is_pinned: String(pr.pinned).toLowerCase() === 'true' });
+        renderMemories();
+      }
+      return { badge: 'SAVED', detail: 'Memory Vault', reply: 'Vault mein yaad rakh liya.', speak: 'मेमोरी वॉल्ट में सेव कर लिया।' };
+    }
+    if (type === 'WEB_SEARCH' || type === 'OPEN_URL') {
+      const q = (pr.url || pr.query || '').trim();
+      if (q) {
+        const url = /^https?:\/\//i.test(q) ? q : `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      return { badge: 'LAUNCHING', detail: type === 'OPEN_URL' ? 'Browser' : 'Web Search', reply: `Search khol diya: ${q}.`, speak: `${q} सर्च कर दिया।` };
+    }
+    if (type === 'OPEN_APP') {
+      const appName = (pr.appName || 'App').trim();
+      const found = Tasks.getApps().find(a => a.label.toLowerCase().includes(appName.toLowerCase()));
+      if (found && found.scheme) window.open(found.scheme, '_blank', 'noopener,noreferrer');
+      return { badge: 'LAUNCHING', detail: found ? found.label : appName, reply: `Opening ${found ? found.label : appName}.`, speak: `${appName} खोल रहा हूँ।` };
+    }
+    if (type === 'CALL_CONTACT') {
+      const target = (pr.query || '').trim();
+      return { badge: 'LAUNCHING', detail: `Dialer • ${target}`, reply: `Calling ${target}.`, speak: `${target} को कॉल लगा रहा हूँ।` };
+    }
+    if (type === 'SEND_WHATSAPP') {
+      const digits = String(pr.recipient || '').replace(/\D+/g, '');
+      const url = digits.length >= 6 ? `https://wa.me/${digits}?text=${encodeURIComponent(pr.message || '')}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(pr.message || '')}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return { badge: 'LAUNCHING', detail: 'WhatsApp Draft', reply: 'WhatsApp draft khol diya.', speak: 'व्हाट्सऐप ड्राफ्ट खोल दिया।' };
+    }
+    if (type === 'SEND_SMS') {
+      return { badge: 'LAUNCHING', detail: 'SMS Draft', reply: `SMS draft ready for ${pr.recipient || 'contact'}.`, speak: 'मैसेज ड्राफ्ट खोल दिया।' };
+    }
+    if (type === 'SET_VOLUME') {
+      const stream = String(pr.stream || 'MEDIA').toUpperCase() === 'RING' ? 'ring' : 'media';
+      let cur = stream === 'ring' ? Tasks.getRingVolume() : Tasks.getMediaVolume();
+      if (pr.levelPercent !== undefined) cur = parseInt(pr.levelPercent, 10) || 0;
+      else if (pr.direction === 'MUTE') cur = 0;
+      else if (pr.direction === 'MAX') cur = 100;
+      else if (pr.direction === 'UP') cur = Math.min(100, cur + 18);
+      else if (pr.direction === 'DOWN') cur = Math.max(0, cur - 18);
+      const applied = stream === 'ring' ? Tasks.setRingVolume(cur) : Tasks.setMediaVolume(cur);
+      return { badge: 'EXECUTED', detail: `${stream === 'ring' ? 'Ring' : 'Media'} Volume ${applied}%`, reply: `${stream === 'ring' ? 'Ring' : 'Media'} volume ${applied}% set.`, speak: 'वॉल्यूम सेट कर दिया।' };
+    }
+    if (type === 'OPEN_SETTING') {
+      const t = (pr.target || 'Settings').trim();
+      return { badge: 'LAUNCHING', detail: `${t} Settings (APK)`, reply: `${t} settings shortcut triggered.`, speak: 'सेटिंग्स खोल दीं।' };
+    }
+    if (type === 'LOCK_SCREEN') {
+      const ok = Boolean(perms.deviceAdmin || perms.accessibility);
+      return { badge: 'EXECUTED', detail: ok ? 'Screen Locked (Preview)' : 'Enable Screen Lock Access', reply: ok ? 'Screen locked.' : 'Enable Device Administrator in Permissions first.', speak: ok ? 'स्क्रीन लॉक कर दी।' : 'परमिशन में स्क्रीन लॉक ऑन कर दो।' };
+    }
+    if (type === 'THEME' && action.themeId) {
+      applyTheme(action.themeId);
+      return { badge: 'EXECUTED', detail: getTheme(action.themeId).name, reply: `Theme shift kar diya: ${getTheme(action.themeId).name}.`, speak: 'थीम बदल दी।' };
+    }
+    return null;
+  }
+
+  async function routeAiCall({ text, modeId, systemPrompt, history, temperature }) {
+    const gemKeys = Store.getGeminiKeys();
+    const profiles = settings.thirdPartyProfiles || [];
+    const activeTp = profiles.find(p => p.id === settings.activeThirdPartyProfileId) || profiles.find(p => p.model && Store.getThirdPartyKey(p.id));
+    const activeTpKey = activeTp ? Store.getThirdPartyKey(activeTp.id) : '';
+
+    const callTp = async () => {
+      if (!activeTp || !activeTpKey || !activeTp.model) throw new Error('No 3rd-party provider key/model configured.');
+      const rawText = await AI.callThirdPartySingle({
+        baseUrl: activeTp.baseUrl, apiKey: activeTpKey, model: activeTp.model,
+        systemPrompt, history, text, temperature
+      });
+      return { rawText, modelUsed: activeTp.model, providerLabel: activeTp.label || '3rd-Party', usedFallback: false, autoHealedModel: null };
+    };
+    const callGem = () => AI.generateGeminiMultiKey({
+      keys: gemKeys, model: settings.geminiModel, systemPrompt, history, text, temperature,
+      smartFallback429: settings.smartFallback429 !== false,
+      cachedModels: settings.cachedGeminiModels || [],
+      onModelAutoHealed: (newModel) => { settings = Store.saveSettings({ geminiModel: newModel }); }
+    });
+
+    if (settings.activeAiProvider === 'third_party') {
+      if (activeTp && activeTpKey && activeTp.model) return callTp();
+      if (gemKeys.length) return Object.assign(await callGem(), { usedFallback: true });
+    } else {
+      if (gemKeys.length) {
+        try { return await callGem(); }
+        catch (err) {
+          if (err.allRateLimited && settings.autoFallbackToThirdParty && activeTp && activeTpKey && activeTp.model) {
+            return Object.assign(await callTp(), { usedFallback: true });
+          }
+          throw err;
+        }
+      }
+    }
+    const off = AI.offlineReply(text, modeId);
+    return { rawText: JSON.stringify(off), modelUsed: 'offline', providerLabel: 'offline', usedFallback: false };
+  }
+
+  async function handleUserMessage(raw, fromVoice = false) {
     const text = (raw || '').trim();
     if (!text) return;
+    clearTimeout(autoTalkLoopTimer);
+    lastActionFeedback = null;
     appendChat('user', text);
 
     const cmd = AI.parseCommand(text);
     if (cmd) {
-      let reply = '';
-      if (cmd.type === 'lock') {
-        reply = perms.deviceAdmin || perms.accessibility ? 'Screen locked.' : 'Enable Device Administrator in Permissions first.';
-      } else if (cmd.type === 'torch') {
-        const on = Tasks.toggleTorch(cmd.on);
-        syncTorchUi(on);
-        reply = on ? 'Flashlight on kar di.' : 'Flashlight band kar di.';
-      } else if (cmd.type === 'timer') {
-        Tasks.setTimer(cmd.seconds, updateTimerUi);
-        Tasks.startTimer(updateTimerUi, () => showToast('Timer complete'));
-        reply = `Timer set hai: ${cmd.label}.`;
-      } else if (cmd.type === 'add_task') {
-        Store.addTask(cmd.text); renderTasks(); refreshTaskSubtitles();
-        reply = `Notes mein add kar diya: "${cmd.text}"`;
-      } else if (cmd.type === 'add_memory') {
-        Store.addMemory({ category: 'Notes', title: cmd.content.slice(0, 32), content: cmd.content });
-        renderMemories();
-        reply = 'Vault mein save kar diya.';
-      } else if (cmd.type === 'search') {
-        window.open(`https://www.google.com/search?q=${encodeURIComponent(cmd.query)}`, '_blank', 'noopener,noreferrer');
-        reply = `Search khol diya: ${cmd.query}.`;
-      } else if (cmd.type === 'theme') {
-        applyTheme(cmd.themeId);
-        reply = `Theme shift kar diya: ${getTheme(cmd.themeId).name}.`;
+      const fb = executeStructuredAction(cmd);
+      if (fb) {
+        lastActionFeedback = { badge: fb.badge, detail: fb.detail };
+        appendChat('ruak', fb.reply);
+        if (fromVoice || settings.autoTalk) speakOut(fb.reply, fb.speak);
+        else setVoiceState('idle');
+        return;
       }
-      appendChat('ruak', reply);
-      if (settings.autoTalk) speakOut(reply);
-      return;
     }
 
     setVoiceState('thinking');
     try {
-      const apiKey = Store.getApiKey();
-      const contextMemories = Store.getRelevantContext(text, 8);
-      const res = await AI.generateReply({
-        text,
-        modeId: settings.modeId,
+      const { pinned, recent } = Store.getPromptMemories();
+      const systemPrompt = AI.buildSystemPrompt(settings.modeId, pinned, recent, settings.voiceLang);
+      const res = await routeAiCall({
+        text, modeId: settings.modeId, systemPrompt,
         history: chatHistory.slice(0, -1),
-        contextMemories,
-        apiKey,
-        model: settings.geminiModel,
-        smartFallback429: settings.smartFallback429 !== false
+        temperature: settings.modeId === 'command' ? 0.3 : 0.72
       });
-      if (apiKey) {
+      if (res.providerLabel !== 'offline') {
         aiStatus = 'CONNECTED';
-        aiDetail = res.usedFallback ? `Active via fallback (${res.modelUsed})` : `Active (${res.modelUsed})`;
+        aiDetail = res.autoHealedModel
+          ? `Auto-switched to ${res.autoHealedModel}`
+          : res.usedFallback ? `Fallback active (${res.providerLabel} • ${res.modelUsed})` : `Active (${res.providerLabel} • ${res.modelUsed})`;
       }
-      appendChat('ruak', res.text);
-      if (settings.autoTalk) speakOut(res.text);
+      const parsed = AI.parseStructuredReply(res.rawText);
+      const fb = executeStructuredAction(parsed.action);
+      lastActionFeedback = fb ? { badge: fb.badge, detail: fb.detail } : null;
+      appendChat('ruak', parsed.reply);
+      if (fromVoice || settings.autoTalk) speakOut(parsed.reply, parsed.speak);
       else setVoiceState('idle');
     } catch (err) {
       aiStatus = 'ERROR';
       aiDetail = err && err.message ? err.message : 'Request failed';
-      appendChat('ruak', 'Connection error aaya hai. Key ya network check karo.');
-      showToast('Could not reach AI service');
-      setVoiceState('idle');
+      const msg = 'Connection error aaya hai, Aftab. API key ya network check kar.';
+      appendChat('ruak', msg);
+      showToast(err && err.message ? err.message : 'Could not reach AI service');
+      if (fromVoice || settings.autoTalk) speakOut(msg, 'कनेक्शन एरर आया है अफ़ताब।');
+      else setVoiceState('idle');
     }
   }
 
-  function speakOut(text) {
+  function speakOut(displayReply, spokenText) {
     setVoiceState('speaking');
-    AI.speak(text, settings, {
+    AI.speak(displayReply, spokenText || displayReply, settings, {
       onStart: () => setVoiceState('speaking'),
-      onEnd: () => setVoiceState('idle')
+      onEnd: () => {
+        setVoiceState('idle');
+        if (settings.autoTalk && activeRoute === 'home') {
+          clearTimeout(autoTalkLoopTimer);
+          autoTalkLoopTimer = setTimeout(() => {
+            if (settings.autoTalk && activeRoute === 'home' && voiceState === 'idle') handleMicTap();
+          }, 350);
+        }
+      }
     });
   }
 
   function handleMicTap() {
     buzz();
     clearTimeout(micSimTimer);
+    clearTimeout(autoTalkLoopTimer);
     if (voiceState === 'listening') {
       AI.stopListening();
       setVoiceState('idle');
       return;
     }
+    // Instant barge-in if speaking
     AI.stopSpeaking();
     const started = AI.startListening({
-      lang: settings.voiceLang,
+      lang: settings.voiceLang || 'hi-IN',
       onStart: () => setVoiceState('listening'),
-      onResult: (t) => handleUserMessage(t),
+      onResult: (t) => handleUserMessage(t, true),
       onError: () => setVoiceState('idle'),
       onEnd: () => { if (voiceState === 'listening') setVoiceState('idle'); }
     });
@@ -982,105 +1131,263 @@
       paintList();
       $('#hist-search').addEventListener('input', (e) => paintList(e.target.value));
     } else if (routeId === 'ai_setup') {
-      const hasKey = Boolean(Store.getApiKey());
-      const curModel = settings.geminiModel || 'gemini-2.5-flash';
-      let modeChoice = (curModel === 'gemini-2.5-flash' || curModel === 'gemini-2.5-flash-lite') ? curModel : 'Custom';
+      const gemKeys = Store.getGeminiKeys();
+      const hasActive = Store.hasActiveKey();
       const dotColor = aiStatus === 'CONNECTED' ? 'var(--granted)' : aiStatus === 'ERROR' ? 'var(--danger)' : 'var(--warning)';
-      const statusText = aiStatus === 'CONNECTED' ? 'Connected' : aiStatus === 'ERROR' ? 'Connection Error' : hasKey ? 'Key Saved' : 'Key Required';
+      const statusText = aiStatus === 'CONNECTED' ? 'Connected' : aiStatus === 'ERROR' ? 'Connection Error' : hasActive ? 'Ready' : 'Key Required';
+      const profiles = settings.thirdPartyProfiles || [];
+      const activeTp = profiles.find(p => p.id === (tpEditingId || settings.activeThirdPartyProfileId)) || null;
+      if (activeTp && tpEditingId === activeTp.id) {
+        tpDraftPreset = activeTp.preset || 'GROQ';
+        tpDraftLabel = activeTp.label || 'Groq';
+        tpDraftUrl = activeTp.baseUrl || '';
+        tpDraftModel = activeTp.model || '';
+      }
+      const badgeModel = settings.activeAiProvider === 'third_party'
+        ? (activeTp?.model || 'No model')
+        : (settings.geminiModel || 'gemini-2.5-flash');
 
-      body.innerHTML = `
-        <div class="ceramic-tile" style="padding:14px;display:flex;justify-content:space-between;align-items:center;border-color:${dotColor}">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span style="width:9px;height:9px;border-radius:50%;background:${dotColor}"></span>
-            <div>
+      const geminiPool = Array.from(new Set([...(settings.cachedGeminiModels || []), 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']));
+      const tpFiltered = (settings.cachedThirdPartyModels || []).filter(m => !tpModelFilter || m.toLowerCase().includes(tpModelFilter.toLowerCase())).slice(0, 40);
+
+      const headerHtml = `
+        <div class="ceramic-tile" style="padding:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-color:${dotColor}">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <span style="width:9px;height:9px;border-radius:50%;background:${dotColor};flex-shrink:0"></span>
+            <div style="min-width:0">
               <div style="font-family:var(--font-display);font-size:15px;font-weight:600">${statusText}</div>
               <div style="font-size:12.5px;color:var(--text-secondary)">${esc(aiDetail)}</div>
             </div>
           </div>
-          <span class="page-eyebrow">${esc(curModel)}</span>
+          <span class="page-eyebrow" style="flex-shrink:0;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(badgeModel)}</span>
         </div>
+        <div class="ceramic-panel panel-pad" style="gap:10px">
+          <div class="sec-label">Active Engine</div>
+          <div class="row-gap">
+            <button type="button" class="ai-engine-btn ${settings.activeAiProvider !== 'third_party' ? 'active' : ''}" id="ai-use-gem">Use Gemini</button>
+            <button type="button" class="ai-engine-btn ${settings.activeAiProvider === 'third_party' ? 'active' : ''}" id="ai-use-tp">Use 3rd-Party</button>
+          </div>
+          <button type="button" class="toggle-ceramic-row" style="padding:4px 0" id="ai-auto-fb-tp">
+            <div>
+              <div class="perm-title" style="font-size:13px">Auto-Fallback to 3rd-Party on Quota Limit</div>
+              <div class="perm-sub">Switches seamlessly if all Gemini keys hit rate limits.</div>
+            </div>
+            <span class="ruak-switch ${settings.autoFallbackToThirdParty !== false ? 'on' : ''}"></span>
+          </button>
+        </div>
+        <div class="ai-seg-bar">
+          <button type="button" class="ai-seg-btn ${aiTab === 'gemini' ? 'active' : ''}" data-aitab="gemini">GEMINI DIRECT</button>
+          <button type="button" class="ai-seg-btn ${aiTab === 'third_party' ? 'active' : ''}" data-aitab="third_party">3RD-PARTY API</button>
+        </div>
+      `;
+
+      const geminiHtml = `
         <div class="ceramic-panel panel-pad">
-          <div class="sec-label">Gemini API Key</div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="sec-label">Gemini API Keys (${gemKeys.length}/${Store.MAX_GEMINI_KEYS})</div>
+            ${gemKeys.length ? `<button type="button" id="gem-clear-all" style="background:none;border:none;color:var(--danger);font-family:var(--font-display);font-size:11px;cursor:pointer">CLEAR ALL</button>` : ''}
+          </div>
+          ${gemKeys.length ? gemKeys.map((k, idx) => {
+            const st = AI.getKeyHealth(k);
+            const stColor = st === 'ACTIVE' ? 'var(--granted)' : st === 'COOLDOWN' ? 'var(--warning)' : st === 'INVALID' ? 'var(--danger)' : 'var(--accent-secondary)';
+            const stLabel = st === 'COOLDOWN' ? 'Cooldown 60s' : st;
+            return `<div class="ai-key-row ${idx === 0 ? 'primary' : ''}">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:8px"><span style="font-family:var(--font-display);font-size:13px;font-weight:600">${esc(k.label)}</span><span class="ai-badge" style="color:${stColor}">${stLabel}</span></div>
+                <div style="font-size:12px;color:var(--text-secondary)">${esc(Store.maskKey(k.apiKey))}</div>
+              </div>
+              <div style="display:flex;gap:6px">
+                ${idx > 0 ? `<button type="button" class="pill-btn" data-gem-prim="${esc(k.id)}">Primary</button>` : ''}
+                <button type="button" class="pill-btn danger-text" data-gem-del="${esc(k.id)}">Remove</button>
+              </div>
+            </div>`;
+          }).join('') : `<div style="font-size:13px;color:var(--text-secondary)">No Gemini keys saved yet. Add up to 5 keys for instant failover when rate limits hit.</div>`}
           <div class="input-eye-wrap">
-            <input id="mod-api-key" type="password" class="ruak-input" placeholder="${hasKey ? 'Key saved — enter a new key to replace' : 'Paste your Gemini API key'}" />
-            <button type="button" id="mod-eye-btn" class="eye-toggle-btn" aria-label="Show or hide key">
+            <input id="gem-new-key" type="password" class="ruak-input" placeholder="Paste Gemini API key" />
+            <button type="button" id="gem-eye-btn" class="eye-toggle-btn" aria-label="Show or hide key">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
-          <div style="font-size:13px;color:var(--text-secondary)">Stored privately on this device. Used only for live AI responses.</div>
-
-          <div class="sec-label" style="margin-top:4px">Primary Model</div>
-          <div class="pill-wrap">
-            <button type="button" class="pill-btn ${modeChoice === 'gemini-2.5-flash' ? 'active' : ''}" data-mchoice="gemini-2.5-flash">gemini-2.5-flash (Recommended)</button>
-            <button type="button" class="pill-btn ${modeChoice === 'gemini-2.5-flash-lite' ? 'active' : ''}" data-mchoice="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Fast)</button>
-            <button type="button" class="pill-btn ${modeChoice === 'Custom' ? 'active' : ''}" data-mchoice="Custom">Custom</button>
+          <div class="row-gap">
+            <input id="gem-new-label" class="ruak-input" placeholder="Label (optional)" style="flex:1" />
+            <button type="button" class="ruak-btn solid" id="gem-add-btn">ADD KEY</button>
           </div>
-          <input id="mod-model" type="text" class="ruak-input" value="${esc(curModel)}" placeholder="Enter model name" style="display:${modeChoice === 'Custom' ? 'block' : 'none'}" />
-
+          <div style="font-size:12.5px;color:var(--text-secondary)">Stored privately on this device. Used only for direct live AI responses.</div>
           <div style="height:1px;background:var(--border)"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div class="sec-label">Primary Model</div>
+            <button type="button" class="pill-btn" id="gem-refresh-models">${aiFetchingModels ? 'Refreshing...' : 'Refresh Live Models'}</button>
+          </div>
+          <div class="pill-wrap">${geminiPool.map(m => `<button type="button" class="pill-btn ${settings.geminiModel === m ? 'active' : ''}" data-gem-model="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+          <div class="row-gap">
+            <input id="gem-custom-model" class="ruak-input" value="${esc(settings.geminiModel)}" placeholder="Custom model ID" style="flex:1" />
+            <button type="button" class="ruak-btn secondary" id="gem-apply-model">Apply</button>
+          </div>
           <button type="button" class="toggle-ceramic-row" style="padding:4px 0" id="mod-fallback-toggle">
-            <div>
-              <div class="perm-title">Smart Rate-Limit Fallback</div>
-              <div class="perm-sub">Automatically switches to gemini-2.5-flash-lite if HTTP 429 occurs during long conversations.</div>
-            </div>
+            <div><div class="perm-title" style="font-size:13.5px">Flash-Lite Quota Fallback</div><div class="perm-sub">Drops to Flash-Lite if all saved keys hit HTTP 429.</div></div>
             <span class="ruak-switch ${settings.smartFallback429 !== false ? 'on' : ''}"></span>
           </button>
-
-          <div class="row-gap">
-            <button type="button" class="ruak-btn solid" id="mod-save-key" style="flex:1">Save</button>
-            <button type="button" class="ruak-btn secondary" id="mod-test-key" style="flex:1.2">${aiTesting ? 'Testing...' : 'Test Connection'}</button>
-          </div>
-          <button type="button" class="ruak-btn secondary" id="mod-clear-key" style="width:100%">Clear Key</button>
+          <button type="button" class="ruak-btn solid" id="gem-test-btn" style="width:100%">${aiTesting ? 'TESTING...' : 'TEST CONNECTION'}</button>
         </div>
       `;
-      $('#mod-eye-btn').addEventListener('click', () => {
-        const inp = $('#mod-api-key');
-        inp.type = inp.type === 'password' ? 'text' : 'password';
-      });
-      $$('[data-mchoice]').forEach(b => b.addEventListener('click', () => {
-        modeChoice = b.dataset.mchoice;
-        $$('[data-mchoice]').forEach(x => x.classList.toggle('active', x.dataset.mchoice === modeChoice));
-        const customInp = $('#mod-model');
-        customInp.style.display = modeChoice === 'Custom' ? 'block' : 'none';
-        if (modeChoice !== 'Custom') customInp.value = modeChoice;
-      }));
-      $('#mod-fallback-toggle').addEventListener('click', () => {
-        settings = Store.saveSettings({ smartFallback429: settings.smartFallback429 === false });
-        renderModuleRoute('ai_setup');
-      });
-      $('#mod-save-key').addEventListener('click', () => {
-        const k = $('#mod-api-key').value.trim();
-        if (k) Store.setApiKey(k);
-        const chosen = modeChoice === 'Custom' ? ($('#mod-model').value.trim() || 'gemini-2.5-flash') : modeChoice;
-        settings = Store.saveSettings({ geminiModel: chosen });
-        const saved = Boolean(Store.getApiKey());
-        aiStatus = saved ? 'SAVED' : 'KEY_REQUIRED';
-        aiDetail = saved ? `Model set to ${chosen}. Test Connection to verify.` : 'Key required for cloud AI.';
-        updateStatusCapsule();
-        renderModuleRoute('ai_setup');
-        showToast(saved ? 'AI configuration saved' : 'Key required for cloud AI');
-      });
-      $('#mod-test-key').addEventListener('click', async () => {
-        if (aiTesting) return;
-        const k = $('#mod-api-key').value.trim() || Store.getApiKey();
-        const chosen = modeChoice === 'Custom' ? ($('#mod-model').value.trim() || 'gemini-2.5-flash') : modeChoice;
-        aiTesting = true;
-        renderModuleRoute('ai_setup');
-        const res = await AI.testConnection(k, chosen);
-        aiTesting = false;
-        aiStatus = res.ok ? 'CONNECTED' : 'ERROR';
-        aiDetail = res.message;
-        renderModuleRoute('ai_setup');
-        showToast(res.message);
-      });
-      $('#mod-clear-key').addEventListener('click', () => {
-        Store.setApiKey('');
-        aiStatus = 'KEY_REQUIRED';
-        aiDetail = 'Add your Gemini API key to enable cloud replies.';
-        updateStatusCapsule();
-        renderModuleRoute('ai_setup');
-        showToast('API key removed');
-      });
+
+      const tpHtml = `
+        <div class="ceramic-panel panel-pad">
+          <div class="ai-cors-note">Note: Some custom 3rd-party endpoints restrict browser requests (CORS). They work natively on the Android APK.</div>
+          ${profiles.length ? `<div class="sec-label">Saved Profiles</div><div class="pill-wrap">
+            ${profiles.map(p => `<button type="button" class="pill-btn ${tpEditingId === p.id ? 'active' : ''}" data-tp-sel="${esc(p.id)}">${esc(p.label)}</button>`).join('')}
+            <button type="button" class="pill-btn ${!tpEditingId ? 'active' : ''}" id="tp-new-btn">+ New Profile</button>
+          </div>` : ''}
+          <div class="sec-label">Provider Preset</div>
+          <div class="pill-wrap">
+            ${AI.TP_PRESETS.map(pr => `<button type="button" class="pill-btn ${tpDraftPreset === pr.id ? 'active' : ''}" data-tp-preset="${pr.id}">${esc(pr.name)}</button>`).join('')}
+          </div>
+          <input id="tp-label" class="ruak-input" value="${esc(tpDraftLabel)}" placeholder="Provider Label" />
+          <input id="tp-url" class="ruak-input" value="${esc(tpDraftUrl)}" placeholder="Base URL (e.g. https://api.groq.com/openai/v1)" />
+          <div class="input-eye-wrap">
+            <input id="tp-key" type="password" class="ruak-input" placeholder="${activeTp && Store.getThirdPartyKey(activeTp.id) ? `Saved (${esc(Store.maskKey(Store.getThirdPartyKey(activeTp.id)))}) — enter new key` : 'Paste provider API key'}" />
+            <button type="button" id="tp-eye-btn" class="eye-toggle-btn" aria-label="Show or hide key">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <div class="row-gap">
+            <button type="button" class="ruak-btn secondary" id="tp-fetch-btn" style="flex:1">${aiFetchingModels ? 'Fetching...' : 'Fetch Live Models'}</button>
+            <button type="button" class="ruak-btn secondary" id="tp-test-btn" style="flex:1">${aiTesting ? 'Testing...' : 'Test Connection'}</button>
+          </div>
+          ${(settings.cachedThirdPartyModels || []).length ? `
+            <div class="sec-label">Live Models (${settings.cachedThirdPartyModels.length})</div>
+            <input id="tp-model-filter" class="ruak-input" value="${esc(tpModelFilter)}" placeholder="Filter live models..." />
+            <div class="pill-wrap" id="tp-model-chips">${tpFiltered.map(m => `<button type="button" class="pill-btn ${tpDraftModel === m ? 'active' : ''}" data-tp-model="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+          ` : ''}
+          <input id="tp-model-input" class="ruak-input" value="${esc(tpDraftModel)}" placeholder="Model ID (manual override)" />
+          <div class="row-gap">
+            <button type="button" class="ruak-btn solid" id="tp-save-btn" style="flex:1">SAVE PROFILE</button>
+            ${tpEditingId ? `<button type="button" class="ruak-btn secondary danger-text" id="tp-del-btn">Delete</button>` : ''}
+          </div>
+        </div>
+      `;
+
+      body.innerHTML = headerHtml + (aiTab === 'gemini' ? geminiHtml : tpHtml);
+
+      $('#ai-use-gem').addEventListener('click', () => { settings = Store.saveSettings({ activeAiProvider: 'gemini' }); updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast('Active engine: Gemini Direct'); });
+      $('#ai-use-tp').addEventListener('click', () => { settings = Store.saveSettings({ activeAiProvider: 'third_party' }); updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast('Active engine: 3rd-Party API'); });
+      $('#ai-auto-fb-tp').addEventListener('click', () => { settings = Store.saveSettings({ autoFallbackToThirdParty: settings.autoFallbackToThirdParty === false }); renderModuleRoute('ai_setup'); });
+      $$('[data-aitab]').forEach(b => b.addEventListener('click', () => { aiTab = b.dataset.aitab; renderModuleRoute('ai_setup'); }));
+
+      if (aiTab === 'gemini') {
+        $('#gem-eye-btn').addEventListener('click', () => { const i = $('#gem-new-key'); i.type = i.type === 'password' ? 'text' : 'password'; });
+        $('#gem-add-btn').addEventListener('click', () => {
+          try {
+            const added = Store.addOrUpdateGeminiKey($('#gem-new-key').value, $('#gem-new-label').value);
+            AI.clearKeyHealth(added.id); aiStatus = 'SAVED'; aiDetail = `Saved ${added.label}. Tap Test Connection.`;
+            updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast(`${added.label} saved`);
+          } catch (e) { showToast(e.message || 'Could not save key'); }
+        });
+        $$('[data-gem-prim]').forEach(b => b.addEventListener('click', () => { Store.promoteGeminiKey(b.dataset.gemPrim); AI.clearKeyHealth(b.dataset.gemPrim); renderModuleRoute('ai_setup'); showToast('Primary key updated'); }));
+        $$('[data-gem-del]').forEach(b => b.addEventListener('click', () => { Store.removeGeminiKey(b.dataset.gemDel); AI.clearKeyHealth(b.dataset.gemDel); updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast('Key removed'); }));
+        const clearAll = $('#gem-clear-all');
+        if (clearAll) clearAll.addEventListener('click', () => { Store.clearAllGeminiKeys(); AI.clearKeyHealth(); aiStatus = Store.hasActiveKey() ? 'SAVED' : 'KEY_REQUIRED'; aiDetail = 'Gemini keys cleared.'; updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast('All Gemini keys cleared'); });
+        $$('[data-gem-model]').forEach(b => b.addEventListener('click', () => { settings = Store.saveSettings({ geminiModel: b.dataset.gemModel }); renderModuleRoute('ai_setup'); showToast(`Model set to ${b.dataset.gemModel}`); }));
+        $('#gem-apply-model').addEventListener('click', () => { const m = AI.normalizeModelId($('#gem-custom-model').value); settings = Store.saveSettings({ geminiModel: m }); renderModuleRoute('ai_setup'); showToast(`Model set to ${m}`); });
+        $('#mod-fallback-toggle').addEventListener('click', () => { settings = Store.saveSettings({ smartFallback429: settings.smartFallback429 === false }); renderModuleRoute('ai_setup'); });
+        $('#gem-refresh-models').addEventListener('click', async () => {
+          if (aiFetchingModels) return;
+          const k = $('#gem-new-key').value.trim() || Store.getApiKey();
+          if (!k) return showToast('Add a Gemini API key first');
+          aiFetchingModels = true; renderModuleRoute('ai_setup');
+          try {
+            const list = await AI.discoverGeminiModels(k);
+            settings = Store.saveSettings({ cachedGeminiModels: list, geminiModel: list.includes(settings.geminiModel) ? settings.geminiModel : list[0] });
+            aiStatus = 'CONNECTED'; aiDetail = `${list.length} live Gemini models discovered`; showToast(`${list.length} live models loaded`);
+          } catch (e) { aiStatus = 'ERROR'; aiDetail = e.message; showToast(e.message); }
+          aiFetchingModels = false; renderModuleRoute('ai_setup');
+        });
+        $('#gem-test-btn').addEventListener('click', async () => {
+          if (aiTesting) return;
+          const k = $('#gem-new-key').value.trim() || Store.getApiKey();
+          const m = AI.normalizeModelId($('#gem-custom-model').value || settings.geminiModel);
+          aiTesting = true; renderModuleRoute('ai_setup');
+          const res = await AI.testGeminiConnection(k, m);
+          if (res.discoveredModels?.length) settings = Store.saveSettings({ cachedGeminiModels: res.discoveredModels });
+          if (res.ok && res.modelUsed) settings = Store.saveSettings({ geminiModel: res.modelUsed });
+          aiTesting = false; aiStatus = res.ok ? 'CONNECTED' : 'ERROR'; aiDetail = res.message;
+          renderModuleRoute('ai_setup'); showToast(res.message);
+        });
+      } else {
+        $('#tp-eye-btn').addEventListener('click', () => { const i = $('#tp-key'); i.type = i.type === 'password' ? 'text' : 'password'; });
+        $$('[data-tp-sel]').forEach(b => b.addEventListener('click', () => { tpEditingId = b.dataset.tpSel; settings = Store.saveSettings({ activeThirdPartyProfileId: tpEditingId, cachedThirdPartyModels: [] }); tpModelFilter = ''; updateStatusCapsule(); renderModuleRoute('ai_setup'); }));
+        const newBtn = $('#tp-new-btn');
+        if (newBtn) newBtn.addEventListener('click', () => { tpEditingId = null; tpDraftPreset = 'GROQ'; tpDraftLabel = 'Groq'; tpDraftUrl = 'https://api.groq.com/openai/v1'; tpDraftModel = ''; settings = Store.saveSettings({ cachedThirdPartyModels: [] }); renderModuleRoute('ai_setup'); });
+        $$('[data-tp-preset]').forEach(b => b.addEventListener('click', () => {
+          const pr = AI.TP_PRESETS.find(x => x.id === b.dataset.tpPreset);
+          if (!pr) return;
+          tpDraftPreset = pr.id; tpDraftLabel = pr.name;
+          if (pr.baseUrl) tpDraftUrl = pr.baseUrl;
+          $('#tp-label').value = tpDraftLabel; $('#tp-url').value = tpDraftUrl;
+          $$('[data-tp-preset]').forEach(x => x.classList.toggle('active', x.dataset.tpPreset === tpDraftPreset));
+        }));
+        const flt = $('#tp-model-filter');
+        if (flt) flt.addEventListener('input', (e) => {
+          tpModelFilter = e.target.value;
+          const list = (settings.cachedThirdPartyModels || []).filter(m => !tpModelFilter || m.toLowerCase().includes(tpModelFilter.toLowerCase())).slice(0, 40);
+          const box = $('#tp-model-chips');
+          if (box) {
+            box.innerHTML = list.map(m => `<button type="button" class="pill-btn ${tpDraftModel === m ? 'active' : ''}" data-tp-model="${esc(m)}">${esc(m)}</button>`).join('');
+            $$('[data-tp-model]').forEach(b => b.addEventListener('click', () => { tpDraftModel = b.dataset.tpModel; $('#tp-model-input').value = tpDraftModel; $$('[data-tp-model]').forEach(x => x.classList.toggle('active', x.dataset.tpModel === tpDraftModel)); }));
+          }
+        });
+        $$('[data-tp-model]').forEach(b => b.addEventListener('click', () => { tpDraftModel = b.dataset.tpModel; $('#tp-model-input').value = tpDraftModel; $$('[data-tp-model]').forEach(x => x.classList.toggle('active', x.dataset.tpModel === tpDraftModel)); }));
+        $('#tp-fetch-btn').addEventListener('click', async () => {
+          if (aiFetchingModels) return;
+          const url = AI.normalizeBaseUrl($('#tp-url').value);
+          const key = $('#tp-key').value.trim() || (tpEditingId ? Store.getThirdPartyKey(tpEditingId) : '');
+          if (!url || !key) return showToast('Enter Base URL and API key first');
+          tpDraftUrl = url; tpDraftLabel = $('#tp-label').value; tpDraftModel = $('#tp-model-input').value;
+          aiFetchingModels = true; renderModuleRoute('ai_setup');
+          try {
+            const list = await AI.fetchThirdPartyModels(url, key);
+            settings = Store.saveSettings({ cachedThirdPartyModels: list });
+            aiStatus = 'CONNECTED'; aiDetail = `${list.length} live models fetched`; showToast(`${list.length} live models loaded`);
+          } catch (e) { aiStatus = 'ERROR'; aiDetail = e.message; showToast(e.message); }
+          aiFetchingModels = false; renderModuleRoute('ai_setup');
+        });
+        $('#tp-test-btn').addEventListener('click', async () => {
+          if (aiTesting) return;
+          const url = AI.normalizeBaseUrl($('#tp-url').value);
+          const key = $('#tp-key').value.trim() || (tpEditingId ? Store.getThirdPartyKey(tpEditingId) : '');
+          const model = $('#tp-model-input').value.trim();
+          tpDraftUrl = url; tpDraftLabel = $('#tp-label').value; tpDraftModel = model;
+          aiTesting = true; renderModuleRoute('ai_setup');
+          const res = await AI.testThirdPartyConnection(url, key, model);
+          if (res.discoveredModels?.length) settings = Store.saveSettings({ cachedThirdPartyModels: res.discoveredModels });
+          aiTesting = false; aiStatus = res.ok ? 'CONNECTED' : 'ERROR'; aiDetail = res.message;
+          renderModuleRoute('ai_setup'); showToast(res.message);
+        });
+        $('#tp-save-btn').addEventListener('click', () => {
+          const url = AI.normalizeBaseUrl($('#tp-url').value);
+          if (!url) return showToast('Enter a valid Base URL');
+          const id = tpEditingId || `tp_${Date.now().toString(36)}`;
+          const rec = { id, label: $('#tp-label').value.trim() || 'Custom', preset: tpDraftPreset, baseUrl: url, model: $('#tp-model-input').value.trim() };
+          const list = (settings.thirdPartyProfiles || []).slice();
+          const idx = list.findIndex(x => x.id === id);
+          if (idx >= 0) list[idx] = rec; else list.unshift(rec);
+          const keyIn = $('#tp-key').value.trim();
+          if (keyIn) Store.setThirdPartyKey(id, keyIn);
+          tpEditingId = id;
+          settings = Store.saveSettings({ thirdPartyProfiles: list, activeThirdPartyProfileId: id });
+          aiStatus = Store.getThirdPartyKey(id) ? 'SAVED' : 'KEY_REQUIRED';
+          aiDetail = `${rec.label} profile saved.`;
+          updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast(`${rec.label} profile saved`);
+        });
+        const delBtn = $('#tp-del-btn');
+        if (delBtn) delBtn.addEventListener('click', () => {
+          const next = (settings.thirdPartyProfiles || []).filter(x => x.id !== tpEditingId);
+          Store.removeThirdPartyKey(tpEditingId);
+          tpEditingId = next[0]?.id || null;
+          settings = Store.saveSettings({ thirdPartyProfiles: next, activeThirdPartyProfileId: tpEditingId || '', cachedThirdPartyModels: [] });
+          updateStatusCapsule(); renderModuleRoute('ai_setup'); showToast('Provider profile removed');
+        });
+      }
     } else if (routeId === 'permissions') {
       body.innerHTML = PERMISSION_GROUPS.map(g => `
         <div class="sec-label" style="margin-top:4px">${esc(g.label)}</div>
@@ -1280,7 +1587,8 @@
     $$('[data-tone]').forEach(b => { b.classList.toggle('active', b.dataset.tone === settings.voiceTone); b.addEventListener('click', () => { settings = Store.saveSettings({ voiceTone: b.dataset.tone }); $$('[data-tone]').forEach(x => x.classList.toggle('active', x.dataset.tone === settings.voiceTone)); }); });
     $$('[data-lang]').forEach(b => { b.classList.toggle('active', b.dataset.lang === settings.voiceLang); b.addEventListener('click', () => { settings = Store.saveSettings({ voiceLang: b.dataset.lang }); $$('[data-lang]').forEach(x => x.classList.toggle('active', x.dataset.lang === settings.voiceLang)); }); });
     $$('[data-pause]').forEach(b => { b.classList.toggle('active', b.dataset.pause === settings.pauseSensitivity); b.addEventListener('click', () => { settings = Store.saveSettings({ pauseSensitivity: b.dataset.pause }); $$('[data-pause]').forEach(x => x.classList.toggle('active', x.dataset.pause === settings.pauseSensitivity)); }); });
-    $('#test-voice-btn').addEventListener('click', () => speakOut('RUAK voice calibrated. Tone aur speed set hain.'));
+    $('#test-voice-btn').addEventListener('click', () => speakOut('RUAK voice calibrated. Tone aur speed bilkul set hain, Aftab.', 'रुआक वॉइस कैलिब्रेट हो गई है। टोन और स्पीड बिल्कुल सेट हैं, अफ़ताब।'));
+    $('#hero-core-canvas').addEventListener('click', () => { if (voiceState === 'speaking') { AI.stopSpeaking(); handleMicTap(); } });
 
     // Tasks Hub & Tool Sheet
     $$('[data-tool]').forEach(b => b.addEventListener('click', () => openToolSheet(b.dataset.tool)));

@@ -184,8 +184,62 @@ data class VoiceConfig(
     val speed: Float = 1.0f,
     val pitch: Float = 0.96f,
     val tone: VoiceTone = VoiceTone.GROUNDED,
-    val localeTag: String = "en-IN",
+    val localeTag: String = "hi-IN",
     val pauseSensitivity: PauseSensitivity = PauseSensitivity.BALANCED
+)
+
+enum class AiProviderType(val label: String) {
+    GEMINI("Gemini Direct"),
+    THIRD_PARTY("3rd-Party API")
+}
+
+enum class KeyHealthStatus(val label: String) {
+    ACTIVE("Active"),
+    STANDBY("Standby"),
+    COOLDOWN("Cooldown 60s"),
+    INVALID("Invalid")
+}
+
+data class GeminiKeyEntry(
+    val id: String,
+    val label: String,
+    val maskedKey: String,
+    val status: KeyHealthStatus = KeyHealthStatus.STANDBY,
+    val cooldownUntilMs: Long = 0L
+)
+
+enum class ThirdPartyPreset(val displayName: String, val defaultBaseUrl: String) {
+    GROQ("Groq", "https://api.groq.com/openai/v1"),
+    OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1"),
+    OPENAI("OpenAI", "https://api.openai.com/v1"),
+    DEEPSEEK("DeepSeek", "https://api.deepseek.com/v1"),
+    CUSTOM("Custom URL", "")
+}
+
+data class ThirdPartyProfile(
+    val id: String,
+    val label: String,
+    val preset: ThirdPartyPreset = ThirdPartyPreset.GROQ,
+    val baseUrl: String = ThirdPartyPreset.GROQ.defaultBaseUrl,
+    val model: String = "",
+    val hasKey: Boolean = false,
+    val maskedKey: String = ""
+)
+
+data class AiAction(
+    val type: String = "NONE",
+    val params: Map<String, String> = emptyMap()
+)
+
+data class StructuredAiReply(
+    val reply: String,
+    val speak: String,
+    val action: AiAction = AiAction()
+)
+
+data class ActionFeedback(
+    val badge: String,
+    val detail: String
 )
 
 data class ChatMessage(

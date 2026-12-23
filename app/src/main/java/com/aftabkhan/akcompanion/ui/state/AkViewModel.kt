@@ -1,19 +1,27 @@
 package com.aftabkhan.akcompanion.ui.state
 
+import android.speech.SpeechRecognizer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.aftabkhan.akcompanion.AkApplication
+import com.aftabkhan.akcompanion.core.ai.AiGenerationResult
+import com.aftabkhan.akcompanion.core.ai.AiResponseParser
 import com.aftabkhan.akcompanion.core.ai.AkPersonaEngine
+import com.aftabkhan.akcompanion.core.ai.AllRateLimitedException
 import com.aftabkhan.akcompanion.core.ai.CommandParser
 import com.aftabkhan.akcompanion.core.ai.GeminiClient
 import com.aftabkhan.akcompanion.core.ai.ParsedCommand
+import com.aftabkhan.akcompanion.core.ai.ThirdPartyApiClient
 import com.aftabkhan.akcompanion.core.data.local.ChatSessionEntity
 import com.aftabkhan.akcompanion.core.data.local.MemoryEntity
 import com.aftabkhan.akcompanion.core.data.local.RoutineEntity
 import com.aftabkhan.akcompanion.core.data.local.TaskNoteEntity
 import com.aftabkhan.akcompanion.core.data.prefs.AkSettingsState
 import com.aftabkhan.akcompanion.core.data.repository.ChatSessionRepository
+import com.aftabkhan.akcompanion.core.model.ActionFeedback
+import com.aftabkhan.akcompanion.core.model.AiAction
+import com.aftabkhan.akcompanion.core.model.AiProviderType
 import com.aftabkhan.akcompanion.core.model.AkRoute
 import com.aftabkhan.akcompanion.core.model.AkScreen
 import com.aftabkhan.akcompanion.core.model.AvatarType
@@ -22,9 +30,12 @@ import com.aftabkhan.akcompanion.core.model.CompanionMode
 import com.aftabkhan.akcompanion.core.model.ContactEntry
 import com.aftabkhan.akcompanion.core.model.DeviceTelemetry
 import com.aftabkhan.akcompanion.core.model.EnvironmentTheme
+import com.aftabkhan.akcompanion.core.model.GeminiKeyEntry
 import com.aftabkhan.akcompanion.core.model.LaunchableApp
 import com.aftabkhan.akcompanion.core.model.MemoryCategories
 import com.aftabkhan.akcompanion.core.model.StudioTab
+import com.aftabkhan.akcompanion.core.model.ThirdPartyPreset
+import com.aftabkhan.akcompanion.core.model.ThirdPartyProfile
 import com.aftabkhan.akcompanion.core.model.VoiceConfig
 import com.aftabkhan.akcompanion.core.model.VoiceState
 import com.aftabkhan.akcompanion.core.system.PermissionsSnapshot
@@ -33,9 +44,11 @@ import com.aftabkhan.akcompanion.core.system.RuakOverlayService
 import com.aftabkhan.akcompanion.core.system.SystemAccessHelper
 import com.aftabkhan.akcompanion.core.tasks.FocusTimerController
 import com.aftabkhan.akcompanion.core.tasks.FocusTimerState
+import com.aftabkhan.akcompanion.core.tasks.RuakActionExecutor
 import com.aftabkhan.akcompanion.core.voice.SpeechController
 import com.aftabkhan.akcompanion.core.voice.TtsController
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,9 +72,14 @@ data class AkUiState(
     val voiceState: VoiceState = VoiceState.IDLE,
     val audioLevel: Float = 0f,
     val hasGeminiKey: Boolean = false,
+    val hasActiveAiKey: Boolean = false,
+    val geminiKeyEntries: List<GeminiKeyEntry> = emptyList(),
+    val thirdPartyProfilesWithKeys: List<ThirdPartyProfile> = emptyList(),
     val aiConnectionStatus: String = "KEY_REQUIRED", // KEY_REQUIRED | CONNECTED | ERROR | SAVED
     val aiConnectionDetail: String = "",
     val isTestingAi: Boolean = false,
+    val isFetchingModels: Boolean = false,
+    val lastActionFeedback: ActionFeedback? = null,
     val vaultUnlocked: Boolean = false,
     val openChatRequestId: Int = 0,
     val chatMessages: List<ChatMessage> = emptyList(),
@@ -81,20 +99,26 @@ data class AkUiState(
 class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     private val gemini = GeminiClient()
+    private val thirdParty = ThirdPartyApiClient()
     private val speech = SpeechController(app)
     private val tts = TtsController(app)
     private val focusTimer = FocusTimerController(viewModelScope)
 
     private var activeSessionId: String = "ses_${UUID.randomUUID()}"
     private var activeSessionCreatedAt: Long = System.currentTimeMillis()
+    private var autoTalkLoopJob: Job? = null
+    private var voiceTurnToken: Int = 0
+    private var consecutiveSilentRetries: Int = 0
 
     private val _uiState = MutableStateFlow(
         run {
-            val hasKey = app.secureKeyStore.hasGeminiKey()
+            val hasGem = app.secureKeyStore.hasGeminiKey()
             AkUiState(
-                hasGeminiKey = hasKey,
-                aiConnectionStatus = if (hasKey) "SAVED" else "KEY_REQUIRED",
-                aiConnectionDetail = if (hasKey) "Tap Test Connection to verify live access." else "Add your Gemini API key to enable cloud replies.",
+                hasGeminiKey = hasGem,
+                hasActiveAiKey = hasGem,
+                geminiKeyEntries = app.secureKeyStore.getGeminiKeyEntries(),
+                aiConnectionStatus = if (hasGem) "SAVED" else "KEY_REQUIRED",
+                aiConnectionDetail = if (hasGem) "Tap Test Connection to verify live access." else "Add a Gemini or 3rd-party API key to enable live replies.",
                 telemetry = app.taskExecutor.readTelemetry(),
                 permissions = SystemAccessHelper.snapshot(app),
                 torchEnabled = app.taskExecutor.isTorchEnabled()
@@ -106,7 +130,21 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     init {
         viewModelScope.launch {
             app.preferences.settingsFlow.collect { s ->
-                _uiState.update { it.copy(settings = s) }
+                _uiState.update { cur ->
+                    val profilesWithKeys = enrichProfiles(s.thirdPartyProfiles)
+                    val hasActive = computeHasActiveKey(s.activeAiProvider, profilesWithKeys, s.activeThirdPartyProfileId)
+                    cur.copy(
+                        settings = s,
+                        thirdPartyProfilesWithKeys = profilesWithKeys,
+                        hasGeminiKey = app.secureKeyStore.hasGeminiKey(),
+                        hasActiveAiKey = hasActive,
+                        geminiKeyEntries = app.secureKeyStore.getGeminiKeyEntries(
+                            activeId = gemini.lastActiveKeyId,
+                            cooldownMap = gemini.getCooldownSnapshot(),
+                            invalidIds = gemini.getInvalidSnapshot()
+                        )
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -147,7 +185,47 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             while (true) {
                 delay(15_000L)
                 refreshTelemetry()
+                refreshKeyHealthBadges()
             }
+        }
+    }
+
+    private fun enrichProfiles(raw: List<ThirdPartyProfile>): List<ThirdPartyProfile> =
+        raw.map { p ->
+            val key = app.secureKeyStore.getThirdPartyKey(p.id)
+            p.copy(hasKey = key.isNotBlank(), maskedKey = if (key.isNotBlank()) app.secureKeyStore.maskKey(key) else "")
+        }
+
+    private fun computeHasActiveKey(
+        provider: AiProviderType,
+        profiles: List<ThirdPartyProfile>,
+        activeTpId: String
+    ): Boolean {
+        return when (provider) {
+            AiProviderType.GEMINI -> app.secureKeyStore.hasGeminiKey()
+            AiProviderType.THIRD_PARTY -> {
+                val active = profiles.firstOrNull { it.id == activeTpId } ?: profiles.firstOrNull()
+                active != null && active.hasKey && active.baseUrl.isNotBlank() && active.model.isNotBlank()
+            }
+        }
+    }
+
+    private fun refreshKeyHealthBadges() {
+        val s = _uiState.value.settings
+        val profiles = enrichProfiles(s.thirdPartyProfiles)
+        val hasGem = app.secureKeyStore.hasGeminiKey()
+        val hasActive = computeHasActiveKey(s.activeAiProvider, profiles, s.activeThirdPartyProfileId)
+        _uiState.update {
+            it.copy(
+                hasGeminiKey = hasGem,
+                hasActiveAiKey = hasActive,
+                thirdPartyProfilesWithKeys = profiles,
+                geminiKeyEntries = app.secureKeyStore.getGeminiKeyEntries(
+                    activeId = gemini.lastActiveKeyId,
+                    cooldownMap = gemini.getCooldownSnapshot(),
+                    invalidIds = gemini.getInvalidSnapshot()
+                )
+            )
         }
     }
 
@@ -234,11 +312,18 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     fun updateVoiceConfig(config: VoiceConfig) {
         viewModelScope.launch { app.preferences.setVoiceConfig(config) }
+        tts.selectBestVoice(config.localeTag)
     }
 
     fun toggleAutoTalk() {
         val next = !_uiState.value.settings.autoTalk
         viewModelScope.launch { app.preferences.setAutoTalk(next) }
+        if (!next) {
+            autoTalkLoopJob?.cancel()
+            speech.stop()
+            tts.stop()
+            resetIdleState()
+        }
         showToast(if (next) "Hands-Free enabled" else "Hands-Free disabled")
     }
 
@@ -323,8 +408,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun toggleBiometricVaultLock() {
         val next = !_uiState.value.settings.biometricVaultLock
         viewModelScope.launch { app.preferences.setBiometricVaultLock(next) }
-        if (!next) _uiState.update { it.copy(vaultUnlocked = true) }
-        else _uiState.update { it.copy(vaultUnlocked = false) }
+        _uiState.update { it.copy(vaultUnlocked = !next) }
         showToast(if (next) "Vault biometric lock enabled" else "Vault lock disabled")
     }
 
@@ -337,32 +421,140 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch { app.preferences.setSmartFallback429(next) }
     }
 
+    fun toggleAutoFallbackToThirdParty() {
+        val next = !_uiState.value.settings.autoFallbackToThirdParty
+        viewModelScope.launch { app.preferences.setAutoFallbackToThirdParty(next) }
+    }
+
+    fun setActiveAiProvider(provider: AiProviderType) {
+        viewModelScope.launch { app.preferences.setActiveAiProvider(provider) }
+        val profiles = enrichProfiles(_uiState.value.settings.thirdPartyProfiles)
+        val hasActive = computeHasActiveKey(provider, profiles, _uiState.value.settings.activeThirdPartyProfileId)
+        _uiState.update {
+            it.copy(
+                hasActiveAiKey = hasActive,
+                aiConnectionStatus = if (hasActive) "SAVED" else "KEY_REQUIRED",
+                aiConnectionDetail = if (hasActive) "${provider.label} active. Tap Test Connection to verify." else "Add an API key for ${provider.label}."
+            )
+        }
+        showToast("Active engine: ${provider.label}")
+    }
+
     fun lockScreenNow() {
         showToast(SystemAccessHelper.lockScreenNow(app))
     }
 
-    /* AI Engine */
-    fun saveGeminiConfig(apiKey: String, model: String) {
-        if (apiKey.isNotBlank()) app.secureKeyStore.setGeminiApiKey(apiKey)
-        val cleanModel = model.trim().ifBlank { "gemini-2.5-flash" }
-        viewModelScope.launch { app.preferences.setGeminiModel(cleanModel) }
-        val saved = app.secureKeyStore.hasGeminiKey()
-        _uiState.update {
-            it.copy(
-                hasGeminiKey = saved,
-                aiConnectionStatus = if (saved) "SAVED" else "KEY_REQUIRED",
-                aiConnectionDetail = if (saved) "Model set to $cleanModel. Test Connection to verify." else "Key required for cloud AI."
-            )
+    /* ========================================================================
+       GEMINI DIRECT (MULTI-KEY + AUTO-DISCOVERY)
+       ======================================================================== */
+    fun addGeminiKey(apiKey: String, label: String = "") {
+        val res = app.secureKeyStore.addOrUpdateGeminiKey(apiKey, label)
+        res.onSuccess { added ->
+            gemini.clearHealthForKey(added.id)
+            refreshKeyHealthBadges()
+            _uiState.update {
+                it.copy(
+                    aiConnectionStatus = "SAVED",
+                    aiConnectionDetail = "Saved ${added.label}. Tap Test Connection or Refresh Live Models."
+                )
+            }
+            showToast("${added.label} saved")
+        }.onFailure { err ->
+            showToast(err.message ?: "Could not save key")
         }
-        showToast(if (saved) "AI configuration saved" else "Key required for cloud AI")
     }
 
-    fun testAiConnection(apiKeyOverride: String, modelOverride: String) {
-        val keyToTest = apiKeyOverride.trim().ifBlank { app.secureKeyStore.getGeminiApiKey() }
-        val modelToTest = modelOverride.trim().ifBlank { _uiState.value.settings.geminiModel }
+    fun removeGeminiKey(id: String) {
+        app.secureKeyStore.removeGeminiKey(id)
+        gemini.clearHealthForKey(id)
+        refreshKeyHealthBadges()
+        val hasGem = app.secureKeyStore.hasGeminiKey()
+        if (!hasGem && _uiState.value.settings.activeAiProvider == AiProviderType.GEMINI) {
+            _uiState.update {
+                it.copy(
+                    aiConnectionStatus = "KEY_REQUIRED",
+                    aiConnectionDetail = "Add a Gemini API key to enable live replies."
+                )
+            }
+        }
+        showToast("Key removed")
+    }
+
+    fun promoteGeminiKey(id: String) {
+        app.secureKeyStore.promoteGeminiKey(id)
+        gemini.clearHealthForKey(id)
+        refreshKeyHealthBadges()
+        showToast("Primary key updated")
+    }
+
+    fun clearAllGeminiKeys() {
+        app.secureKeyStore.clearAllGeminiKeys()
+        gemini.clearHealthState()
+        refreshKeyHealthBadges()
+        _uiState.update {
+            it.copy(
+                aiConnectionStatus = if (_uiState.value.hasActiveAiKey) "SAVED" else "KEY_REQUIRED",
+                aiConnectionDetail = "Gemini keys cleared."
+            )
+        }
+        showToast("All Gemini keys cleared")
+    }
+
+    fun saveGeminiModel(model: String) {
+        val clean = GeminiClient.normalizeModelId(model)
+        viewModelScope.launch { app.preferences.setGeminiModel(clean) }
+        showToast("Gemini model set to $clean")
+    }
+
+    fun refreshGeminiModels(apiKeyOverride: String = "") {
+        val key = apiKeyOverride.trim().ifBlank { app.secureKeyStore.getGeminiApiKey() }
+        if (key.isBlank()) {
+            showToast("Add a Gemini API key first")
+            return
+        }
+        _uiState.update { it.copy(isFetchingModels = true) }
+        viewModelScope.launch {
+            val res = gemini.discoverModels(key)
+            res.onSuccess { list ->
+                app.preferences.setCachedGeminiModels(list)
+                val current = GeminiClient.normalizeModelId(_uiState.value.settings.geminiModel)
+                if (list.isNotEmpty() && current !in list) {
+                    app.preferences.setGeminiModel(list.first())
+                }
+                _uiState.update {
+                    it.copy(
+                        isFetchingModels = false,
+                        aiConnectionStatus = "CONNECTED",
+                        aiConnectionDetail = "${list.size} live Gemini models discovered"
+                    )
+                }
+                showToast("${list.size} live Gemini models loaded")
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isFetchingModels = false,
+                        aiConnectionStatus = "ERROR",
+                        aiConnectionDetail = err.message ?: "Model refresh failed"
+                    )
+                }
+                showToast(err.message ?: "Could not fetch Gemini models")
+            }
+        }
+    }
+
+    fun testGeminiConnection(apiKeyOverride: String, modelOverride: String) {
+        val key = apiKeyOverride.trim().ifBlank { app.secureKeyStore.getGeminiApiKey() }
+        val model = GeminiClient.normalizeModelId(modelOverride.ifBlank { _uiState.value.settings.geminiModel })
         _uiState.update { it.copy(isTestingAi = true) }
         viewModelScope.launch {
-            val res = gemini.testConnection(keyToTest, modelToTest)
+            val res = gemini.testConnection(key, model)
+            if (res.discoveredModels.isNotEmpty()) {
+                app.preferences.setCachedGeminiModels(res.discoveredModels)
+            }
+            if (res.ok && res.modelUsed != _uiState.value.settings.geminiModel) {
+                app.preferences.setGeminiModel(res.modelUsed)
+            }
+            refreshKeyHealthBadges()
             _uiState.update {
                 it.copy(
                     isTestingAi = false,
@@ -374,16 +566,127 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         }
     }
 
-    fun clearGeminiKey() {
-        app.secureKeyStore.setGeminiApiKey("")
+    /* ========================================================================
+       3RD-PARTY PROVIDERS (GROQ / OPENROUTER / OPENAI / DEEPSEEK / CUSTOM)
+       ======================================================================== */
+    fun saveThirdPartyProfile(
+        existingId: String?,
+        label: String,
+        preset: ThirdPartyPreset,
+        baseUrl: String,
+        model: String,
+        apiKeyInput: String
+    ) {
+        val cleanBase = ThirdPartyApiClient.normalizeBaseUrl(baseUrl.ifBlank { preset.defaultBaseUrl })
+        if (cleanBase.isBlank()) {
+            showToast("Enter a valid Base URL")
+            return
+        }
+        val id = existingId?.takeIf { it.isNotBlank() } ?: "tp_${UUID.randomUUID().toString().take(8)}"
+        val cleanLabel = label.trim().ifBlank { preset.displayName }
+        val cleanModel = model.trim()
+        val profiles = _uiState.value.settings.thirdPartyProfiles.toMutableList()
+        val idx = profiles.indexOfFirst { it.id == id }
+        val record = ThirdPartyProfile(
+            id = id,
+            label = cleanLabel,
+            preset = preset,
+            baseUrl = cleanBase,
+            model = cleanModel
+        )
+        if (idx >= 0) profiles[idx] = record else profiles.add(0, record)
+        if (apiKeyInput.isNotBlank()) {
+            app.secureKeyStore.setThirdPartyKey(id, apiKeyInput.trim())
+        }
+        viewModelScope.launch {
+            app.preferences.setThirdPartyProfiles(profiles)
+            app.preferences.setActiveThirdPartyProfileId(id)
+            refreshKeyHealthBadges()
+        }
+        val hasKey = app.secureKeyStore.hasThirdPartyKey(id)
         _uiState.update {
             it.copy(
-                hasGeminiKey = false,
-                aiConnectionStatus = "KEY_REQUIRED",
-                aiConnectionDetail = "Add your Gemini API key to enable cloud replies."
+                aiConnectionStatus = if (hasKey) "SAVED" else "KEY_REQUIRED",
+                aiConnectionDetail = if (hasKey) "$cleanLabel saved. Tap Fetch Live Models or Test Connection." else "Enter API key for $cleanLabel."
             )
         }
-        showToast("API key removed")
+        showToast("$cleanLabel profile saved")
+    }
+
+    fun selectThirdPartyProfile(id: String) {
+        viewModelScope.launch {
+            app.preferences.setActiveThirdPartyProfileId(id)
+            app.preferences.setCachedThirdPartyModels(emptyList())
+        }
+        refreshKeyHealthBadges()
+    }
+
+    fun deleteThirdPartyProfile(id: String) {
+        val next = _uiState.value.settings.thirdPartyProfiles.filterNot { it.id == id }
+        app.secureKeyStore.removeThirdPartyKey(id)
+        viewModelScope.launch {
+            app.preferences.setThirdPartyProfiles(next)
+            app.preferences.setActiveThirdPartyProfileId(next.firstOrNull()?.id.orEmpty())
+            app.preferences.setCachedThirdPartyModels(emptyList())
+        }
+        refreshKeyHealthBadges()
+        showToast("Provider profile removed")
+    }
+
+    fun fetchThirdPartyModels(profileId: String?, baseUrl: String, apiKeyOverride: String) {
+        val resolvedKey = apiKeyOverride.trim().ifBlank {
+            if (!profileId.isNullOrBlank()) app.secureKeyStore.getThirdPartyKey(profileId) else ""
+        }
+        val cleanBase = ThirdPartyApiClient.normalizeBaseUrl(baseUrl)
+        if (cleanBase.isBlank() || resolvedKey.isBlank()) {
+            showToast("Enter Base URL and API key first")
+            return
+        }
+        _uiState.update { it.copy(isFetchingModels = true) }
+        viewModelScope.launch {
+            val res = thirdParty.fetchModels(cleanBase, resolvedKey)
+            res.onSuccess { list ->
+                app.preferences.setCachedThirdPartyModels(list)
+                _uiState.update {
+                    it.copy(
+                        isFetchingModels = false,
+                        aiConnectionStatus = "CONNECTED",
+                        aiConnectionDetail = "${list.size} live models fetched"
+                    )
+                }
+                showToast("${list.size} live models loaded")
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isFetchingModels = false,
+                        aiConnectionStatus = "ERROR",
+                        aiConnectionDetail = err.message ?: "Model fetch failed"
+                    )
+                }
+                showToast(err.message ?: "Could not fetch models")
+            }
+        }
+    }
+
+    fun testThirdPartyConnection(profileId: String?, baseUrl: String, apiKeyOverride: String, model: String) {
+        val resolvedKey = apiKeyOverride.trim().ifBlank {
+            if (!profileId.isNullOrBlank()) app.secureKeyStore.getThirdPartyKey(profileId) else ""
+        }
+        _uiState.update { it.copy(isTestingAi = true) }
+        viewModelScope.launch {
+            val res = thirdParty.testConnection(baseUrl, resolvedKey, model)
+            if (res.discoveredModels.isNotEmpty()) {
+                app.preferences.setCachedThirdPartyModels(res.discoveredModels)
+            }
+            _uiState.update {
+                it.copy(
+                    isTestingAi = false,
+                    aiConnectionStatus = if (res.ok) "CONNECTED" else "ERROR",
+                    aiConnectionDetail = res.message
+                )
+            }
+            showToast(res.message)
+        }
     }
 
     /* Conversation History */
@@ -407,7 +710,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             if (activeSessionId == id) {
                 activeSessionId = "ses_${UUID.randomUUID()}"
                 activeSessionCreatedAt = System.currentTimeMillis()
-                _uiState.update { it.copy(chatMessages = emptyList()) }
+                _uiState.update { it.copy(chatMessages = emptyList(), lastActionFeedback = null) }
             }
             showToast("Session deleted")
         }
@@ -418,7 +721,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             app.chatSessionRepository.clearAll()
             activeSessionId = "ses_${UUID.randomUUID()}"
             activeSessionCreatedAt = System.currentTimeMillis()
-            _uiState.update { it.copy(chatMessages = emptyList()) }
+            _uiState.update { it.copy(chatMessages = emptyList(), lastActionFeedback = null) }
             showToast("Conversation history cleared")
         }
     }
@@ -431,7 +734,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
         val root = JSONObject().apply {
             put("app", "RUAK")
-            put("version", "1.0")
+            put("version", "1.0.2")
             put("exportedAt", System.currentTimeMillis())
             put("memories", JSONArray().apply {
                 mems.forEach { m ->
@@ -533,155 +836,367 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     }
 
     fun testVoice() {
-        speakResponse("RUAK voice calibrated. Tone aur speed set hain.")
+        val isHi = _uiState.value.settings.voiceConfig.localeTag.startsWith("hi", true)
+        speakResponse(
+            displayReply = "RUAK voice calibrated. Tone aur speed bilkul set hain, Aftab.",
+            spokenText = if (isHi) "रुआक वॉइस कैलिब्रेट हो गई है। टोन और स्पीड बिल्कुल सेट हैं, अफ़ताब।" else "RUAK voice calibrated. Tone and speed are ready."
+        )
+    }
+
+    /* ========================================================================
+       HANDS-FREE VOICE LOOP + INSTANT BARGE-IN
+       ======================================================================== */
+    fun interruptAndListen() {
+        autoTalkLoopJob?.cancel()
+        voiceTurnToken++
+        tts.stop()
+        speech.stop()
+        consecutiveSilentRetries = 0
+        startListeningInternal(voiceTurnToken)
     }
 
     fun triggerVoiceInput() {
-        if (_uiState.value.voiceState == VoiceState.LISTENING) {
+        val current = _uiState.value.voiceState
+        if (current == VoiceState.LISTENING) {
+            autoTalkLoopJob?.cancel()
+            voiceTurnToken++
             speech.stop()
             resetIdleState()
             return
         }
+        // Instant barge-in if speaking
+        if (current == VoiceState.SPEAKING) {
+            interruptAndListen()
+            return
+        }
+        autoTalkLoopJob?.cancel()
+        voiceTurnToken++
         tts.stop()
+        consecutiveSilentRetries = 0
+        startListeningInternal(voiceTurnToken)
+    }
+
+    private fun startListeningInternal(token: Int) {
+        if (token != voiceTurnToken) return
+        val vc = _uiState.value.settings.voiceConfig
         _uiState.update { it.copy(voiceState = VoiceState.LISTENING) }
         speech.startListening(
-            localeTag = _uiState.value.settings.voiceConfig.localeTag,
-            onResult = { transcript -> sendUserMessage(transcript) },
-            onError = { msg ->
-                resetIdleState()
-                showToast(msg)
+            localeTag = vc.localeTag,
+            pauseSensitivity = vc.pauseSensitivity,
+            onResult = { transcript ->
+                if (token != voiceTurnToken) return@startListening
+                consecutiveSilentRetries = 0
+                sendUserMessage(transcript, fromVoice = true)
+            },
+            onError = { code, msg ->
+                if (token != voiceTurnToken) return@startListening
+                val isSilentError = code == SpeechRecognizer.ERROR_NO_MATCH ||
+                    code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                if (isSilentError && _uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME && consecutiveSilentRetries < 6) {
+                    consecutiveSilentRetries++
+                    autoTalkLoopJob = viewModelScope.launch {
+                        delay(if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 650L else 350L)
+                        if (token == voiceTurnToken && _uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME) {
+                            startListeningInternal(token)
+                        }
+                    }
+                } else {
+                    resetIdleState()
+                    if (code != SpeechRecognizer.ERROR_NO_MATCH) showToast(msg)
+                }
             }
         )
     }
 
-    fun sendUserMessage(rawText: String) {
+    fun sendUserMessage(rawText: String, fromVoice: Boolean = false) {
         val text = rawText.trim()
         if (text.isEmpty()) return
+        autoTalkLoopJob?.cancel()
+        val token = ++voiceTurnToken
         val mode = _uiState.value.settings.mode
         appendChat(fromUser = true, text = text, mode = mode)
 
+        // Instant Offline Fast-Path (<100ms execution even without internet)
         val cmd = CommandParser.parse(text)
         if (cmd != null) {
             viewModelScope.launch {
-                val reply = executeCommand(cmd)
+                val (reply, speakLine, feedback) = executeFastPath(cmd)
+                _uiState.update { it.copy(lastActionFeedback = feedback) }
                 appendChat(fromUser = false, text = reply, mode = mode)
-                if (_uiState.value.settings.autoTalk) speakResponse(reply) else resetIdleState()
+                if (fromVoice || _uiState.value.settings.autoTalk) {
+                    speakResponse(reply, speakLine, token)
+                } else {
+                    resetIdleState()
+                }
             }
             return
         }
 
-        _uiState.update { it.copy(voiceState = VoiceState.THINKING) }
+        _uiState.update { it.copy(voiceState = VoiceState.THINKING, lastActionFeedback = null) }
         viewModelScope.launch {
-            val apiKey = app.secureKeyStore.getGeminiApiKey()
-            val model = _uiState.value.settings.geminiModel
-            val smartFallback = _uiState.value.settings.smartFallback429
-            val replyResult = if (apiKey.isNotBlank()) {
-                val contextMemories = app.memoryRepository.getRelevantContext(text, 8)
-                gemini.generate(
-                    apiKey = apiKey,
-                    model = model,
-                    systemPrompt = AkPersonaEngine.buildSystemPrompt(mode, contextMemories),
-                    history = _uiState.value.chatMessages.dropLast(1),
-                    userMessage = text,
-                    temperature = if (mode == CompanionMode.COMMAND) 0.35 else 0.72,
-                    smartFallback429 = smartFallback
-                )
-            } else {
-                Result.success(
-                    com.aftabkhan.akcompanion.core.ai.GeminiGenerationResult(
-                        AkPersonaEngine.offlineReply(text, mode),
-                        "offline"
-                    )
-                )
-            }
+            val s = _uiState.value.settings
+            val allMems = app.memoryRepository.getAll()
+            val pinned = allMems.filter { it.isPinned }
+            val recent = allMems.take(10)
+            val systemPrompt = AkPersonaEngine.buildSystemPrompt(
+                mode = mode,
+                pinnedMemories = pinned,
+                recentMemories = recent,
+                voiceLocaleTag = s.voiceConfig.localeTag
+            )
+            val historySnapshot = _uiState.value.chatMessages.dropLast(1)
+            val temperature = if (mode == CompanionMode.COMMAND) 0.3 else 0.72
 
-            replyResult.onSuccess { res ->
-                if (apiKey.isNotBlank()) {
+            val aiRes = routeAiRequest(s, systemPrompt, historySnapshot, text, temperature)
+
+            aiRes.onSuccess { res ->
+                refreshKeyHealthBadges()
+                if (res.providerLabel != "offline") {
                     _uiState.update {
                         it.copy(
                             aiConnectionStatus = "CONNECTED",
-                            aiConnectionDetail = if (res.usedFallback) {
-                                "Active via fallback (${res.modelUsed})"
-                            } else {
-                                "Active (${res.modelUsed})"
+                            aiConnectionDetail = when {
+                                res.autoHealedModel != null -> "Auto-switched to ${res.autoHealedModel}"
+                                res.usedFallback -> "Fallback active (${res.providerLabel} • ${res.modelUsed})"
+                                else -> "Active (${res.providerLabel} • ${res.modelUsed})"
                             }
                         )
                     }
                 }
-                appendChat(fromUser = false, text = res.text, mode = mode)
-                if (_uiState.value.settings.autoTalk) speakResponse(res.text) else resetIdleState()
+                val parsed = AiResponseParser.parse(res.rawText)
+                val outcome = RuakActionExecutor.execute(app, parsed.action)
+                applyActionOutcome(outcome)
+
+                appendChat(fromUser = false, text = parsed.reply, mode = mode)
+                if (fromVoice || _uiState.value.settings.autoTalk) {
+                    speakResponse(parsed.reply, parsed.speak, token)
+                } else {
+                    resetIdleState()
+                }
             }.onFailure { err ->
+                refreshKeyHealthBadges()
                 _uiState.update {
                     it.copy(
                         aiConnectionStatus = "ERROR",
                         aiConnectionDetail = err.message ?: "Request failed"
                     )
                 }
-                appendChat(fromUser = false, text = "Connection error aaya hai. Key ya network check karo.", mode = mode)
+                val fallbackReply = "Connection error aaya hai, Aftab. API key ya network check kar."
+                val fallbackSpeak = "कनेक्शन एरर आया है अफ़ताब। एपीआई की या नेटवर्क चेक कर।"
+                appendChat(fromUser = false, text = fallbackReply, mode = mode)
                 showToast("Could not reach AI service")
-                resetIdleState()
+                if (fromVoice || _uiState.value.settings.autoTalk) {
+                    speakResponse(fallbackReply, fallbackSpeak, token)
+                } else {
+                    resetIdleState()
+                }
             }
         }
     }
 
-    private suspend fun executeCommand(cmd: ParsedCommand): String = when (cmd) {
-        is ParsedCommand.LockScreen -> {
-            SystemAccessHelper.lockScreenNow(app)
+    private suspend fun routeAiRequest(
+        s: AkSettingsState,
+        systemPrompt: String,
+        history: List<ChatMessage>,
+        userText: String,
+        temperature: Double
+    ): Result<AiGenerationResult> {
+        val gemKeys = app.secureKeyStore.getGeminiKeys()
+        val tpProfiles = enrichProfiles(s.thirdPartyProfiles)
+        val activeTp = tpProfiles.firstOrNull { it.id == s.activeThirdPartyProfileId } ?: tpProfiles.firstOrNull { it.hasKey && it.model.isNotBlank() }
+        val activeTpKey = activeTp?.let { app.secureKeyStore.getThirdPartyKey(it.id) }.orEmpty()
+
+        val tryThirdParty: suspend () -> Result<AiGenerationResult> = {
+            if (activeTp == null || activeTpKey.isBlank() || activeTp.model.isBlank()) {
+                Result.failure(IllegalStateException("No 3rd-party provider key/model configured."))
+            } else {
+                thirdParty.generate(
+                    baseUrl = activeTp.baseUrl,
+                    apiKey = activeTpKey,
+                    model = activeTp.model,
+                    providerLabel = activeTp.label,
+                    systemPrompt = systemPrompt,
+                    history = history,
+                    userMessage = userText,
+                    temperature = temperature
+                )
+            }
         }
-        is ParsedCommand.Torch -> {
-            val (enabled, _) = app.taskExecutor.setTorch(cmd.enabled)
-            _uiState.update { it.copy(torchEnabled = enabled) }
-            if (enabled) "Flashlight on kar di." else "Flashlight band kar di."
+
+        val tryGemini: suspend () -> Result<AiGenerationResult> = {
+            if (gemKeys.isEmpty()) {
+                Result.failure(IllegalStateException("No Gemini API key configured."))
+            } else {
+                gemini.generateMultiKey(
+                    keys = gemKeys,
+                    model = s.geminiModel,
+                    systemPrompt = systemPrompt,
+                    history = history,
+                    userMessage = userText,
+                    temperature = temperature,
+                    smartFallback429 = s.smartFallback429,
+                    cachedModels = s.cachedGeminiModels,
+                    onModelAutoHealed = { newModel ->
+                        viewModelScope.launch { app.preferences.setGeminiModel(newModel) }
+                    }
+                )
+            }
         }
-        is ParsedCommand.Timer -> {
-            focusTimer.setDuration(cmd.seconds)
+
+        return when (s.activeAiProvider) {
+            AiProviderType.GEMINI -> {
+                if (gemKeys.isNotEmpty()) {
+                    val res = tryGemini()
+                    if (res.isFailure && res.exceptionOrNull() is AllRateLimitedException && s.autoFallbackToThirdParty && activeTp != null && activeTpKey.isNotBlank()) {
+                        tryThirdParty().map { it.copy(usedFallback = true) }
+                    } else res
+                } else {
+                    val off = AkPersonaEngine.offlineReply(userText, s.mode)
+                    val encoded = JSONObject().apply {
+                        put("reply", off.reply)
+                        put("speak", off.speak)
+                        put("action", JSONObject().put("type", "NONE"))
+                    }.toString()
+                    Result.success(AiGenerationResult(encoded, "offline", "offline"))
+                }
+            }
+            AiProviderType.THIRD_PARTY -> {
+                if (activeTp != null && activeTpKey.isNotBlank() && activeTp.model.isNotBlank()) {
+                    tryThirdParty()
+                } else if (gemKeys.isNotEmpty()) {
+                    tryGemini().map { it.copy(usedFallback = true) }
+                } else {
+                    val off = AkPersonaEngine.offlineReply(userText, s.mode)
+                    val encoded = JSONObject().apply {
+                        put("reply", off.reply)
+                        put("speak", off.speak)
+                        put("action", JSONObject().put("type", "NONE"))
+                    }.toString()
+                    Result.success(AiGenerationResult(encoded, "offline", "offline"))
+                }
+            }
+        }
+    }
+
+    private fun applyActionOutcome(outcome: com.aftabkhan.akcompanion.core.tasks.ActionExecutionOutcome) {
+        if (outcome.torchState != null) {
+            _uiState.update { it.copy(torchEnabled = outcome.torchState) }
+        }
+        if (outcome.startTimerSeconds != null) {
+            focusTimer.setDuration(outcome.startTimerSeconds)
             focusTimer.start {
                 showToast("Timer complete")
-                speakResponse("Timer poora ho gaya.")
+                speakResponse("Timer poora ho gaya, Aftab.", "टाइमर पूरा हो गया अफ़ताब।")
             }
-            "Timer set hai: ${cmd.label}."
+        }
+        if (outcome.telemetryUpdated) refreshTelemetry()
+        if (outcome.feedback != null) {
+            _uiState.update { it.copy(lastActionFeedback = outcome.feedback) }
+        }
+    }
+
+    private suspend fun executeFastPath(cmd: ParsedCommand): Triple<String, String, ActionFeedback?> = when (cmd) {
+        is ParsedCommand.LockScreen -> {
+            val out = RuakActionExecutor.execute(app, AiAction("LOCK_SCREEN"))
+            val ok = out.feedback?.detail?.contains("locked", true) == true
+            Triple(
+                out.feedback?.detail ?: "Screen locked.",
+                if (ok) "स्क्रीन लॉक कर दी।" else "परमिशन में स्क्रीन लॉक एक्सेस ऑन कर दो।",
+                out.feedback
+            )
+        }
+        is ParsedCommand.Torch -> {
+            val out = RuakActionExecutor.execute(app, AiAction(if (cmd.enabled) "TORCH_ON" else "TORCH_OFF"))
+            applyActionOutcome(out)
+            val reply = if (cmd.enabled) "Flashlight on kar di." else "Flashlight band kar di."
+            val speak = if (cmd.enabled) "टॉर्च ऑन कर दी।" else "टॉर्च बंद कर दी।"
+            Triple(reply, speak, out.feedback)
+        }
+        is ParsedCommand.Timer -> {
+            val out = RuakActionExecutor.execute(app, AiAction("SET_TIMER", mapOf("seconds" to cmd.seconds.toString(), "label" to cmd.label)))
+            applyActionOutcome(out)
+            Triple("Timer set hai: ${cmd.label}.", "${cmd.label} का टाइमर लगा दिया है।", out.feedback)
         }
         is ParsedCommand.Alarm -> {
-            app.taskExecutor.setAlarm(cmd.hour, cmd.minute)
-            "Alarm set karne ke liye Clock khol diya."
+            val out = RuakActionExecutor.execute(app, AiAction("SET_ALARM", mapOf("hour" to cmd.hour.toString(), "minute" to cmd.minute.toString(), "label" to cmd.label)))
+            Triple("Alarm set karne ke liye Clock khol diya.", "अलार्म सेट करने के लिए क्लॉक खोल दिया।", out.feedback)
         }
         is ParsedCommand.OpenApp -> {
-            app.taskExecutor.launchApp(cmd.appQuery)
-            "Opening ${cmd.appQuery}."
+            val out = RuakActionExecutor.execute(app, AiAction("OPEN_APP", mapOf("appName" to cmd.appQuery)))
+            Triple("Opening ${cmd.appQuery}.", "${cmd.appQuery} खोल रहा हूँ।", out.feedback)
         }
         is ParsedCommand.Call -> {
-            app.taskExecutor.callOrDial(cmd.target, directCall = true)
-            "Calling ${cmd.target}."
+            val out = RuakActionExecutor.execute(app, AiAction("CALL_CONTACT", mapOf("query" to cmd.target)))
+            Triple("Calling ${cmd.target}.", "${cmd.target} को कॉल लगा रहा हूँ।", out.feedback)
         }
         is ParsedCommand.AddTask -> {
-            app.taskNoteRepository.addTask(cmd.text)
-            "Notes mein add kar diya: \"${cmd.text}\""
+            val out = RuakActionExecutor.execute(app, AiAction("CREATE_NOTE", mapOf("content" to cmd.text)))
+            Triple("Notes mein add kar diya: \"${cmd.text}\"", "नोट्स में सेव कर दिया।", out.feedback)
         }
         is ParsedCommand.AddMemory -> {
-            app.memoryRepository.addMemory("Notes", cmd.content.take(36), cmd.content, false)
-            "Vault mein save kar diya."
+            val out = RuakActionExecutor.execute(app, AiAction("SAVE_MEMORY", mapOf("title" to cmd.content.take(36), "content" to cmd.content, "category" to "Notes")))
+            Triple("Vault mein yaad rakh liya.", "मेमोरी वॉल्ट में सेव कर लिया।", out.feedback)
         }
         is ParsedCommand.Search -> {
-            app.taskExecutor.openWebSearch(cmd.query)
-            "Search khol diya: ${cmd.query}."
+            val out = RuakActionExecutor.execute(app, AiAction("WEB_SEARCH", mapOf("query" to cmd.query)))
+            Triple("Search khol diya: ${cmd.query}.", "${cmd.query} सर्च कर दिया।", out.feedback)
+        }
+        is ParsedCommand.WhatsApp -> {
+            val out = RuakActionExecutor.execute(app, AiAction("SEND_WHATSAPP", mapOf("recipient" to cmd.recipient, "message" to cmd.message)))
+            Triple("WhatsApp draft khol diya ${cmd.recipient} ke liye.", "व्हाट्सऐप ड्राफ्ट खोल दिया।", out.feedback)
+        }
+        is ParsedCommand.Sms -> {
+            val out = RuakActionExecutor.execute(app, AiAction("SEND_SMS", mapOf("recipient" to cmd.recipient, "message" to cmd.message)))
+            Triple("SMS draft khol diya ${cmd.recipient} ke liye.", "मैसेज ड्राफ्ट खोल दिया।", out.feedback)
+        }
+        is ParsedCommand.SetVolume -> {
+            val params = mutableMapOf("stream" to cmd.stream)
+            if (cmd.levelPercent != null) params["levelPercent"] = cmd.levelPercent.toString()
+            if (cmd.direction.isNotBlank()) params["direction"] = cmd.direction
+            val out = RuakActionExecutor.execute(app, AiAction("SET_VOLUME", params))
+            applyActionOutcome(out)
+            val detail = out.feedback?.detail ?: "Volume updated"
+            Triple("$detail.", "वॉल्यूम सेट कर दिया।", out.feedback)
+        }
+        is ParsedCommand.OpenSetting -> {
+            val out = RuakActionExecutor.execute(app, AiAction("OPEN_SETTING", mapOf("target" to cmd.target)))
+            Triple(out.feedback?.detail ?: "Settings opened.", "सेटिंग्स खोल दीं।", out.feedback)
         }
         is ParsedCommand.Telemetry -> {
             val t = app.taskExecutor.readTelemetry()
             _uiState.update { it.copy(telemetry = t) }
-            "Battery ${t.batteryPercent}%${if (t.isCharging) " charging" else ""} hai, volume ${t.mediaVolumePercent}%."
+            val ch = if (t.isCharging) " charging pe" else ""
+            Triple(
+                "Battery ${t.batteryPercent}%$ch hai, volume ${t.mediaVolumePercent}%.",
+                "बैटरी ${t.batteryPercent} परसेंट$ch है, वॉल्यूम ${t.mediaVolumePercent} परसेंट।",
+                ActionFeedback("TELEMETRY", "${t.batteryPercent}% • Vol ${t.mediaVolumePercent}%")
+            )
         }
         is ParsedCommand.SwitchTheme -> {
             app.preferences.setTheme(cmd.theme)
-            "Theme shift kar diya: ${cmd.theme.displayName}."
+            Triple(
+                "Theme shift kar diya: ${cmd.theme.displayName}.",
+                "${cmd.theme.displayName} थीम लगा दी।",
+                ActionFeedback("EXECUTED", cmd.theme.displayName)
+            )
         }
     }
 
-    private fun speakResponse(text: String) {
+    private fun speakResponse(displayReply: String, spokenText: String? = null, token: Int = voiceTurnToken) {
         _uiState.update { it.copy(voiceState = VoiceState.SPEAKING) }
-        tts.speak(text, _uiState.value.settings.voiceConfig) {
+        tts.speak(displayReply, spokenText, _uiState.value.settings.voiceConfig) {
+            if (token != voiceTurnToken) return@speak
             resetIdleState()
             if (_uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME) {
-                viewModelScope.launch { triggerVoiceInput() }
+                autoTalkLoopJob?.cancel()
+                autoTalkLoopJob = viewModelScope.launch {
+                    // 350ms echo-decay guard before re-opening microphone
+                    delay(350L)
+                    if (token == voiceTurnToken && _uiState.value.settings.autoTalk && _uiState.value.screen == AkScreen.HOME) {
+                        startListeningInternal(token)
+                    }
+                }
             }
         }
     }
@@ -712,7 +1227,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         if (_uiState.value.timerState.isRunning) focusTimer.pause()
         else focusTimer.start {
             showToast("Timer complete")
-            speakResponse("Focus session complete.")
+            speakResponse("Focus session complete.", "फ़ोकस सेशन पूरा हो गया।")
         }
     }
 
@@ -749,6 +1264,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     fun addRoutine(title: String, timeLabel: String, actionHint: String) {
         viewModelScope.launch {
             app.routineRepository.addRoutine(title, timeLabel, actionHint)
+            app.taskExecutor.scheduleRoutineNotification(title, timeLabel, actionHint)
             showToast("Routine saved")
         }
     }
@@ -805,10 +1321,16 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         viewModelScope.launch { app.memoryRepository.togglePin(id) }
     }
 
-    fun showToast(msg: String) = _uiState.update { it.copy(toastMessage = msg) }
-    fun consumeToast() = _uiState.update { it.copy(toastMessage = null) }
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    fun consumeToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
 
     override fun onCleared() {
+        autoTalkLoopJob?.cancel()
         speech.release()
         tts.release()
         super.onCleared()
@@ -816,6 +1338,8 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
 
     class Factory(private val app: AkApplication) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = AkViewModel(app) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return AkViewModel(app) as T
+        }
     }
 }
