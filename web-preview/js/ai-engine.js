@@ -1,6 +1,7 @@
 /**
- * RUAK AI Engine (Backend Step 1) — Permanent Aftab/AK identity, RUAK/AK aliases,
- * Gemini Multi-Key + 404 Auto-Heal, Universal 3rd-Party OpenAI-Compatible API,
+ * RUAK AI Engine (Backend Step 1.1) — Permanent Aftab/AK identity, RUAK/AK aliases,
+ * Gemini 3-Endpoint Fallback (v1beta -> v1 -> aiplatform Vertex Express) + 404 Auto-Heal,
+ * Universal 3rd-Party OpenAI-Compatible API (with /v1/models fallback & Vercel /api/proxy CORS helper),
  * Dual reply/speak/action JSON protocol, hi-IN neural TTS selection & full fast-path parser.
  */
 window.RUAKAI = (function () {
@@ -9,7 +10,32 @@ window.RUAKAI = (function () {
   const COOLDOWN_MS = 60000;
   const keyCooldowns = new Map();
   const invalidKeyIds = new Set();
+  const preferredEndpointByKey = new Map();
   let lastActiveKeyId = null;
+
+  const GEMINI_ENDPOINTS = [
+    {
+      id: 'V1_BETA',
+      label: 'generativelanguage/v1beta',
+      build: (m, k) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(k)}`,
+      redact: (m) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=***`
+    },
+    {
+      id: 'V1',
+      label: 'generativelanguage/v1',
+      build: (m, k) => `https://generativelanguage.googleapis.com/v1/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(k)}`,
+      redact: (m) => `https://generativelanguage.googleapis.com/v1/models/${m}:generateContent?key=***`
+    },
+    {
+      id: 'VERTEX_EXPRESS',
+      label: 'aiplatform/v1/publishers/google',
+      build: (m, k) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(k)}`,
+      redact: (m) => `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=***`
+    }
+  ];
+
+  const GEMINI_EXCLUDED = ['-image', 'imagen', 'embedding', 'veo', 'lyria', 'aqa', 'tts', 'robotics', 'computer-use', 'bison', 'audio'];
+  const TP_EXCLUDED = ['whisper', 'tts', 'embedding', 'moderation', 'dall-e', 'flux', 'stable-diffusion'];
 
   const TP_PRESETS = [
     { id: 'GROQ', name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
@@ -19,8 +45,22 @@ window.RUAKAI = (function () {
     { id: 'CUSTOM', name: 'Custom URL', baseUrl: '' }
   ];
 
+  function isGeminiExcluded(id) {
+    const l = String(id || '').toLowerCase();
+    return GEMINI_EXCLUDED.some(kw => l.includes(kw));
+  }
+  function isTpExcluded(id) {
+    const l = String(id || '').toLowerCase();
+    return TP_EXCLUDED.some(kw => l.includes(kw));
+  }
+
   function normalizeModelId(raw) {
-    return String(raw || '').trim().replace(/^(models\/)+/, '').trim() || 'gemini-2.5-flash';
+    return String(raw || '')
+      .trim()
+      .replace(/^(publishers\/google\/models\/)+/i, '')
+      .replace(/^(models\/)+/i, '')
+      .replace(/^(publishers\/google\/models\/)+/i, '')
+      .trim() || 'gemini-2.5-flash';
   }
   function normalizeBaseUrl(raw) {
     let u = String(raw || '').trim().replace(/\/+$/, '');
@@ -33,17 +73,48 @@ window.RUAKAI = (function () {
       const l = id.toLowerCase();
       if (l === 'gemini-2.5-flash') return 0;
       if (l === 'gemini-2.5-flash-lite') return 1;
-      if (l === 'gemini-2.0-flash') return 2;
-      if (l === 'gemini-2.0-flash-lite') return 3;
-      if (l.startsWith('gemini-2.5-flash')) return 4;
-      if (l.startsWith('gemini-2.0-flash')) return 5;
-      if (l.startsWith('gemini-1.5-flash')) return 6;
-      if (l.includes('flash-lite')) return 7;
-      if (l.includes('flash')) return 8;
+      if (l === 'gemini-flash-lite-latest') return 2;
+      if (l === 'gemini-2.0-flash') return 3;
+      if (l === 'gemini-2.0-flash-lite') return 4;
+      if (l.startsWith('gemini-2.5-flash')) return 5;
+      if (l.startsWith('gemini-2.0-flash')) return 6;
+      if (l.startsWith('gemini-1.5-flash')) return 7;
+      if (l.includes('flash-lite')) return 8;
+      if (l.includes('flash')) return 9;
       if (l.includes('pro')) return 12;
       return 20;
     };
-    return models.slice().sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+    return models.filter(m => !isGeminiExcluded(m)).sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+  }
+
+  function parseGoogleError(rawBody, statusCode) {
+    try {
+      const err = JSON.parse(rawBody)?.error;
+      if (err) {
+        const st = String(err.status || '').trim();
+        const msg = String(err.message || '').trim().slice(0, 160);
+        if (st && msg) return `HTTP ${statusCode} (${st}): ${msg}`;
+        if (msg) return `HTTP ${statusCode}: ${msg}`;
+        if (st) return `HTTP ${statusCode} (${st})`;
+      }
+    } catch {}
+    if (statusCode === 400 || statusCode === 401 || statusCode === 403) return `Invalid API key or access denied (HTTP ${statusCode}).`;
+    if (statusCode === 404) return 'Model or endpoint not found (HTTP 404).';
+    if (statusCode === 429) return 'Rate limit reached (HTTP 429).';
+    return `Request failed (HTTP ${statusCode}).`;
+  }
+
+  function parseProviderError(rawBody, statusCode) {
+    try {
+      const obj = JSON.parse(rawBody);
+      const msg = obj?.error?.message || obj?.message || obj?.detail;
+      if (msg) return `HTTP ${statusCode}: ${String(msg).trim().slice(0, 160)}`;
+    } catch {}
+    if (statusCode === 401 || statusCode === 403) return `Invalid API key or unauthorized (HTTP ${statusCode}).`;
+    if (statusCode === 404) return 'Endpoint or model not found (HTTP 404).';
+    if (statusCode === 422) return 'Unsupported parameter or model request (HTTP 422).';
+    if (statusCode === 429) return 'Rate limit reached (HTTP 429).';
+    return `Request failed (HTTP ${statusCode}).`;
   }
 
   function stripMarkdown(input) {
@@ -101,7 +172,7 @@ window.RUAKAI = (function () {
     const combined = [];
     const seen = new Set();
     (pinned || []).forEach(m => { if (!seen.has(m.id)) { seen.add(m.id); combined.push({ ...m, _pin: true }); } });
-    (recent || []).forEach(m => { if (!seen.has(m.id) && combined.length < pinned.length + 6) { seen.add(m.id); combined.push(m); } });
+    (recent || []).forEach(m => { if (!seen.has(m.id) && combined.length < (pinned ? pinned.length : 0) + 6) { seen.add(m.id); combined.push(m); } });
     const ctx = combined.length
       ? '\nSaved Vault Context (weave naturally when relevant; never recite robotically):\n' +
         combined.map(m => `- [${m._pin ? 'PINNED ' : ''}${m.category}] ${m.title}: ${m.content}`).join('\n')
@@ -241,6 +312,9 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
     }[modeId] || { reply: 'Sun raha hoon.', speak: 'सुन रहा हूँ।', action: { type: 'NONE', params: {} } };
   }
 
+  function markKeyActive(id) {
+    if (id) { keyCooldowns.delete(id); invalidKeyIds.delete(id); lastActiveKeyId = id; }
+  }
   function getKeyHealth(keyObj) {
     if (invalidKeyIds.has(keyObj.id)) return 'INVALID';
     const cd = keyCooldowns.get(keyObj.id) || 0;
@@ -250,57 +324,127 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
   }
   function clearKeyHealth(id) {
     if (id) { keyCooldowns.delete(id); invalidKeyIds.delete(id); }
-    else { keyCooldowns.clear(); invalidKeyIds.clear(); lastActiveKeyId = null; }
+    else { keyCooldowns.clear(); invalidKeyIds.clear(); preferredEndpointByKey.clear(); lastActiveKeyId = null; }
+  }
+
+  function keyHint(apiKey) {
+    const s = String(apiKey || '').trim();
+    return s.length > 8 ? `${s.slice(0, 4)}_${s.slice(-4)}` : String(s.length);
   }
 
   async function discoverGeminiModels(apiKey) {
     const k = String(apiKey || '').trim();
     if (!k) throw new Error('API key is empty.');
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(k)}`);
-    if (!res.ok) throw new Error(`Model discovery failed (HTTP ${res.status}).`);
-    const json = await res.json();
+    const bodyTxt = await res.text().catch(() => '');
+    if (!res.ok) {
+      const msg = parseGoogleError(bodyTxt, res.status);
+      console.warn('[RUAK-Gemini] GET /v1beta/models?key=*** ->', msg);
+      throw new Error(msg);
+    }
+    const json = JSON.parse(bodyTxt);
     const list = (json.models || [])
       .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map(m => normalizeModelId(m.name))
-      .filter(id => id && !/(embedding|imagen|tts|audio)/i.test(id));
-    if (!list.length) throw new Error('No chat-capable Gemini models returned.');
+      .filter(id => id && !isGeminiExcluded(id));
+    if (!list.length) throw new Error('No conversational Gemini models returned.');
     return rankGeminiModels(Array.from(new Set(list)));
   }
 
-  async function callGeminiSingle({ apiKey, model, systemPrompt, history, text, temperature, useJsonMime = true, maxTokens = 520 }) {
-    const cleanModel = normalizeModelId(model);
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-    const contents = (history || []).slice(-14).map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] }));
-    contents.push({ role: 'user', parts: [{ text }] });
+  async function callGeminiHttp({ endpoint, apiKey, cleanModel, systemPrompt, history, text, temperature, useJsonMime, useSystemInstruction, maxTokens }) {
+    const url = endpoint.build(cleanModel, apiKey.trim());
+    const trimmed = (history || []).slice(-14);
+    const contents = trimmed.map((m, i) => ({
+      role: m.role === 'user' ? 'user' : 'model',
+      parts: [{ text: (!useSystemInstruction && i === 0 && m.role === 'user') ? `Instructions:\n${systemPrompt}\n\nUser:\n${m.text}` : m.text }]
+    }));
+    const lastUserText = (!useSystemInstruction && trimmed.length === 0) ? `Instructions:\n${systemPrompt}\n\nUser:\n${text}` : text;
+    contents.push({ role: 'user', parts: [{ text: lastUserText }] });
+
     const genCfg = { temperature, maxOutputTokens: maxTokens };
     if (useJsonMime) genCfg.responseMimeType = 'application/json';
+    const payload = { contents, generationConfig: genCfg };
+    if (useSystemInstruction && systemPrompt) {
+      payload.system_instruction = { parts: [{ text: systemPrompt }] };
+    }
+
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ system_instruction: { parts: [{ text: systemPrompt }] }, contents, generationConfig: genCfg })
+      body: JSON.stringify(payload)
     });
+    const bodyTxt = await res.text().catch(() => '');
     if (!res.ok) {
-      const bodyTxt = await res.text().catch(() => '');
+      const msg = parseGoogleError(bodyTxt, res.status);
       const isAuth = res.status === 401 || res.status === 403 || /API_KEY_INVALID|api key not valid/i.test(bodyTxt);
-      if (res.status === 400 && useJsonMime && !isAuth) {
-        return callGeminiSingle({ apiKey, model: cleanModel, systemPrompt, history, text, temperature, useJsonMime: false, maxTokens });
-      }
-      const err = new Error(`HTTP ${res.status}`);
+      console.warn('[RUAK-Gemini] POST', endpoint.redact(cleanModel), '->', msg);
+      const err = new Error(msg);
       err.status = res.status;
       err.isAuth = isAuth;
       throw err;
     }
-    const data = await res.json();
+    const data = JSON.parse(bodyTxt);
     const out = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     if (!out) throw new Error('Empty response from Gemini.');
     return out;
+  }
+
+  async function callGeminiWith400Fallback(opts) {
+    try {
+      return await callGeminiHttp({ ...opts, useSystemInstruction: true });
+    } catch (err1) {
+      if (err1.status === 400 && !err1.isAuth) {
+        if (opts.useJsonMime) {
+          try {
+            return await callGeminiHttp({ ...opts, useJsonMime: false, useSystemInstruction: true });
+          } catch (err2) {
+            if (err2.status === 400 && !err2.isAuth) {
+              return await callGeminiHttp({ ...opts, useJsonMime: false, useSystemInstruction: false });
+            }
+            throw err2;
+          }
+        }
+        return await callGeminiHttp({ ...opts, useJsonMime: false, useSystemInstruction: false });
+      }
+      throw err1;
+    }
+  }
+
+  async function callGeminiAcrossEndpoints({ apiKey, model, systemPrompt, history, text, temperature, useJsonMime = true, maxTokens = 520 }) {
+    const cleanModel = normalizeModelId(model);
+    const kh = keyHint(apiKey);
+    const prefId = preferredEndpointByKey.get(kh);
+    const order = [
+      ...(prefId ? GEMINI_ENDPOINTS.filter(e => e.id === prefId) : []),
+      ...GEMINI_ENDPOINTS.filter(e => e.id !== prefId)
+    ];
+
+    let lastErr = null;
+    for (const ep of order) {
+      try {
+        const out = await callGeminiWith400Fallback({ endpoint: ep, apiKey, cleanModel, systemPrompt, history, text, temperature, useJsonMime, maxTokens });
+        preferredEndpointByKey.set(kh, ep.id);
+        return { text: out, endpointLabel: ep.label };
+      } catch (err) {
+        lastErr = err;
+        if (err.isAuth || err.status === 429 || err.status !== 404) throw err;
+      }
+    }
+    throw lastErr || new Error('Gemini model not found on any endpoint (HTTP 404).');
+  }
+
+  function buildFallbackProbeList(failedModel, discovered, cached) {
+    return Array.from(new Set(
+      ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest', ...(discovered || []), ...(cached || [])]
+        .map(normalizeModelId)
+        .filter(m => m && m !== failedModel && !isGeminiExcluded(m))
+    )).slice(0, 3);
   }
 
   async function generateGeminiMultiKey({ keys, model, systemPrompt, history, text, temperature, smartFallback429 = true, cachedModels = [], onModelAutoHealed }) {
     if (!keys || !keys.length) throw new Error('No Gemini API key configured.');
     let currentModel = normalizeModelId(model);
     let healedTo = null;
-    let didHeal = false;
     const now = Date.now();
     const healthy = keys.filter(k => !invalidKeyIds.has(k.id) && (keyCooldowns.get(k.id) || 0) <= now);
     const ordered = healthy.length ? healthy : keys;
@@ -309,23 +453,25 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
 
     for (const slot of ordered) {
       try {
-        const out = await callGeminiSingle({ apiKey: slot.apiKey, model: currentModel, systemPrompt, history, text, temperature });
-        keyCooldowns.delete(slot.id); invalidKeyIds.delete(slot.id); lastActiveKeyId = slot.id;
-        return { rawText: out, modelUsed: currentModel, providerLabel: 'Gemini', usedFallback: Boolean(healedTo), autoHealedModel: healedTo };
+        const res = await callGeminiAcrossEndpoints({ apiKey: slot.apiKey, model: currentModel, systemPrompt, history, text, temperature });
+        markKeyActive(slot.id);
+        return { rawText: res.text, modelUsed: currentModel, providerLabel: 'Gemini', usedFallback: Boolean(healedTo), autoHealedModel: healedTo };
       } catch (err) {
         lastErr = err;
-        if (err.status === 404 && !didHeal) {
-          didHeal = true;
-          try {
-            const disc = await discoverGeminiModels(slot.apiKey);
-            const rep = disc.find(m => m !== currentModel) || cachedModels.find(m => m !== currentModel);
-            if (rep) {
-              currentModel = rep; healedTo = rep; onModelAutoHealed && onModelAutoHealed(rep);
-              const retryOut = await callGeminiSingle({ apiKey: slot.apiKey, model: currentModel, systemPrompt, history, text, temperature });
-              lastActiveKeyId = slot.id;
-              return { rawText: retryOut, modelUsed: currentModel, providerLabel: 'Gemini', usedFallback: true, autoHealedModel: rep };
+        if (err.status === 404) {
+          let disc = [];
+          try { disc = await discoverGeminiModels(slot.apiKey); } catch {}
+          for (const probe of buildFallbackProbeList(currentModel, disc, cachedModels)) {
+            try {
+              const pRes = await callGeminiAcrossEndpoints({ apiKey: slot.apiKey, model: probe, systemPrompt, history, text, temperature });
+              currentModel = probe; healedTo = probe; onModelAutoHealed && onModelAutoHealed(probe);
+              markKeyActive(slot.id);
+              return { rawText: pRes.text, modelUsed: probe, providerLabel: 'Gemini', usedFallback: true, autoHealedModel: probe };
+            } catch (pErr) {
+              lastErr = pErr;
+              if (pErr.status !== 404) break;
             }
-          } catch {}
+          }
         }
         if (err.status === 429) { saw429 = true; keyCooldowns.set(slot.id, Date.now() + COOLDOWN_MS); }
         else if (err.isAuth) invalidKeyIds.add(slot.id);
@@ -333,14 +479,14 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
     }
 
     if (saw429 && smartFallback429) {
-      const lite = [...cachedModels, 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite']
+      const lite = [...cachedModels, 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.0-flash-lite']
         .map(normalizeModelId)
-        .find(m => m.includes('flash-lite') && m !== currentModel) || 'gemini-2.5-flash-lite';
+        .find(m => !isGeminiExcluded(m) && m.includes('flash-lite') && m !== currentModel) || 'gemini-2.5-flash-lite';
       for (const slot of keys.filter(k => !invalidKeyIds.has(k.id))) {
         try {
-          const out = await callGeminiSingle({ apiKey: slot.apiKey, model: lite, systemPrompt, history, text, temperature });
-          lastActiveKeyId = slot.id;
-          return { rawText: out, modelUsed: lite, providerLabel: 'Gemini', usedFallback: true, autoHealedModel: healedTo };
+          const res = await callGeminiAcrossEndpoints({ apiKey: slot.apiKey, model: lite, systemPrompt, history, text, temperature });
+          markKeyActive(slot.id);
+          return { rawText: res.text, modelUsed: lite, providerLabel: 'Gemini', usedFallback: true, autoHealedModel: healedTo };
         } catch (err) {
           lastErr = err;
           if (err.status === 429) keyCooldowns.set(slot.id, Date.now() + COOLDOWN_MS);
@@ -353,7 +499,7 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
     throw lastErr || new Error('Gemini request failed.');
   }
 
-  async function testGeminiConnection(apiKey, model) {
+  async function testGeminiConnection(apiKey, model, keyId = null) {
     const k = String(apiKey || '').trim();
     let target = normalizeModelId(model);
     if (!k) return { ok: false, latencyMs: 0, message: 'API key is empty.', discoveredModels: [] };
@@ -361,72 +507,132 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
     let disc = [];
     try { disc = await discoverGeminiModels(k); } catch {}
     try {
-      await callGeminiSingle({ apiKey: k, model: target, systemPrompt: 'Reply OK.', history: [], text: 'OK', temperature: 0, useJsonMime: false, maxTokens: 8 });
+      const res = await callGeminiAcrossEndpoints({ apiKey: k, model: target, systemPrompt: 'Reply OK.', history: [], text: 'OK', temperature: 0, useJsonMime: false, maxTokens: 8 });
+      markKeyActive(keyId);
       const ms = Math.round(performance.now() - t0);
-      return { ok: true, latencyMs: ms, modelUsed: target, discoveredModels: disc, message: `Connected to ${target} (${ms}ms${disc.length ? ` • ${disc.length} live models` : ''})` };
+      return { ok: true, latencyMs: ms, modelUsed: target, discoveredModels: disc, message: `Connected to ${target} (${ms}ms${disc.length ? ` • ${disc.length} live models` : ''} via ${res.endpointLabel})` };
     } catch (err) {
-      if (err.status === 404 && disc.length) {
-        target = disc[0];
-        try {
-          await callGeminiSingle({ apiKey: k, model: target, systemPrompt: 'Reply OK.', history: [], text: 'OK', temperature: 0, useJsonMime: false, maxTokens: 8 });
-          const ms = Math.round(performance.now() - t0);
-          return { ok: true, latencyMs: ms, modelUsed: target, discoveredModels: disc, message: `Auto-switched to ${target} (${ms}ms • ${disc.length} live models)` };
-        } catch {}
+      if (err.status === 404) {
+        for (const probe of buildFallbackProbeList(target, disc, [])) {
+          try {
+            const pRes = await callGeminiAcrossEndpoints({ apiKey: k, model: probe, systemPrompt: 'Reply OK.', history: [], text: 'OK', temperature: 0, useJsonMime: false, maxTokens: 8 });
+            markKeyActive(keyId);
+            const ms = Math.round(performance.now() - t0);
+            return { ok: true, latencyMs: ms, modelUsed: probe, discoveredModels: disc, message: `Auto-switched to ${probe} (${ms}ms${disc.length ? ` • ${disc.length} live models` : ''} via ${pRes.endpointLabel})` };
+          } catch (pErr) {
+            err = pErr;
+            if (pErr.status !== 404) break;
+          }
+        }
       }
-      const ms = Math.round(performance.now() - t0);
-      const msg = err.status === 400 || err.status === 401 || err.status === 403 ? `Invalid API key or access denied (HTTP ${err.status}).` : err.status === 429 ? 'Rate limit reached (HTTP 429).' : err.message || 'Connection failed.';
-      return { ok: false, latencyMs: ms, modelUsed: target, discoveredModels: disc, message: msg };
+      if (err.isAuth && keyId) invalidKeyIds.add(keyId);
+      return { ok: false, latencyMs: Math.round(performance.now() - t0), modelUsed: target, discoveredModels: disc, message: err.message || 'Connection failed.' };
     }
   }
 
+  /* Universal 3rd-Party Fetch with automatic Vercel /api/proxy CORS helper (Web only) */
   function tpHeaders(cleanBase, apiKey) {
     const h = { 'Authorization': `Bearer ${apiKey.trim()}`, 'Content-Type': 'application/json' };
     if (/openrouter\.ai/i.test(cleanBase)) {
-      h['HTTP-Referer'] = window.location.origin || 'https://aftabkhan.dev';
+      h['HTTP-Referer'] = (typeof window !== 'undefined' && window.location?.origin) || 'https://aftabkhan.dev';
       h['X-Title'] = 'RUAK';
     }
     return h;
+  }
+
+  async function fetchWithCorsProxy(url, { method = 'GET', headers = {}, body } = {}) {
+    try {
+      const opts = { method, headers };
+      if (method === 'POST' && body !== undefined) opts.body = typeof body === 'string' ? body : JSON.stringify(body);
+      return await fetch(url, opts);
+    } catch (directErr) {
+      // Retry via stateless Vercel serverless function /api/proxy ONLY when direct browser fetch hits CORS/network block
+      if (typeof window === 'undefined' || window.location?.protocol === 'file:') {
+        throw directErr;
+      }
+      const proxyRes = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, method, headers, body })
+      });
+      return proxyRes;
+    }
+  }
+
+  function parseTpModelsPayload(rawBody) {
+    const parsed = JSON.parse(rawBody);
+    const arr = Array.isArray(parsed) ? parsed : (parsed.data || parsed.models || []);
+    return Array.from(new Set(
+      arr
+        .map(x => (typeof x === 'string' ? x : (x?.id || x?.name || '')))
+        .map(s => String(s).trim())
+        .filter(id => id && !isTpExcluded(id))
+    )).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   }
 
   async function fetchThirdPartyModels(baseUrl, apiKey) {
     const cleanBase = normalizeBaseUrl(baseUrl);
     if (!cleanBase) throw new Error('Base URL is empty.');
     if (!apiKey || !apiKey.trim()) throw new Error('API key is empty.');
-    let res;
+
+    const runGet = async (base) => {
+      const res = await fetchWithCorsProxy(`${base}/models`, { method: 'GET', headers: tpHeaders(base, apiKey) });
+      const txt = await res.text().catch(() => '');
+      if (!res.ok) {
+        const msg = parseProviderError(txt, res.status);
+        const err = new Error(msg); err.status = res.status;
+        throw err;
+      }
+      const models = parseTpModelsPayload(txt);
+      if (!models.length) throw new Error('Provider returned zero chat models.');
+      return { models, resolvedBaseUrl: base };
+    };
+
     try {
-      res = await fetch(`${cleanBase}/models`, { headers: tpHeaders(cleanBase, apiKey) });
-    } catch {
-      throw new Error('Blocked by browser CORS or unreachable URL. Works natively on Android APK.');
+      return await runGet(cleanBase);
+    } catch (err) {
+      if (err.status === 404 && !/\/v1$/i.test(cleanBase)) {
+        return await runGet(`${cleanBase}/v1`);
+      }
+      throw err;
     }
-    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `Invalid API key (HTTP ${res.status}).` : `Failed to fetch models (HTTP ${res.status}).`);
-    const json = await res.json();
-    const arr = json.data || json.models || [];
-    const ids = arr.map(x => (typeof x === 'string' ? x : (x?.id || x?.name || ''))).map(s => String(s).trim()).filter(Boolean);
-    if (!ids.length) throw new Error('Provider returned zero models.');
-    return Array.from(new Set(ids)).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }
+
+  function extractTpContent(rawBody) {
+    const json = JSON.parse(rawBody);
+    const choice = json?.choices?.[0];
+    const msg = choice?.message;
+    let out = '';
+    if (typeof msg?.content === 'string') out = msg.content;
+    else if (Array.isArray(msg?.content)) out = msg.content.map(p => typeof p === 'string' ? p : (p?.text || '')).join('');
+    out = out.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!out && msg?.reasoning_content) out = String(msg.reasoning_content).trim();
+    if (!out && choice?.text) out = String(choice.text).trim();
+    return out;
   }
 
   async function callThirdPartySingle({ baseUrl, apiKey, model, systemPrompt, history, text, temperature, useJsonFormat = true, maxTokens = 520 }) {
     const cleanBase = normalizeBaseUrl(baseUrl);
-    const messages = [{ role: 'system', content: systemPrompt }];
+    const messages = [];
+    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
     (history || []).slice(-14).forEach(m => messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
     messages.push({ role: 'user', content: text });
     const body = { model: model.trim(), messages, temperature, max_tokens: maxTokens };
     if (useJsonFormat) body.response_format = { type: 'json_object' };
-    let res;
-    try {
-      res = await fetch(`${cleanBase}/chat/completions`, { method: 'POST', headers: tpHeaders(cleanBase, apiKey), body: JSON.stringify(body) });
-    } catch {
-      throw new Error('Blocked by browser CORS or network error. Works natively on Android APK.');
-    }
+
+    const res = await fetchWithCorsProxy(`${cleanBase}/chat/completions`, {
+      method: 'POST',
+      headers: tpHeaders(cleanBase, apiKey),
+      body: JSON.stringify(body)
+    });
+    const txt = await res.text().catch(() => '');
     if (!res.ok) {
-      if (res.status === 400 && useJsonFormat) {
+      if ((res.status === 400 || res.status === 422) && useJsonFormat) {
         return callThirdPartySingle({ baseUrl: cleanBase, apiKey, model, systemPrompt, history, text, temperature, useJsonFormat: false, maxTokens });
       }
-      throw new Error(`HTTP ${res.status}`);
+      throw new Error(parseProviderError(txt, res.status));
     }
-    const json = await res.json();
-    const content = json?.choices?.[0]?.message?.content?.trim();
+    const content = extractTpContent(txt);
     if (!content) throw new Error('Empty response from provider.');
     return content;
   }
@@ -434,15 +640,17 @@ NONE, TORCH_ON, TORCH_OFF, SET_TIMER({seconds,label}), SET_ALARM({hour,minute,la
   async function testThirdPartyConnection(baseUrl, apiKey, model) {
     const t0 = performance.now();
     try {
-      const models = await fetchThirdPartyModels(baseUrl, apiKey);
+      const data = await fetchThirdPartyModels(baseUrl, apiKey);
       const ms = Math.round(performance.now() - t0);
-      return { ok: true, latencyMs: ms, discoveredModels: models, message: `Connected • ${models.length} live models (${ms}ms)` };
+      const cleanIn = normalizeBaseUrl(baseUrl);
+      const v1Note = data.resolvedBaseUrl !== cleanIn ? ` • updated URL to ${data.resolvedBaseUrl}` : '';
+      return { ok: true, latencyMs: ms, discoveredModels: data.models, resolvedBaseUrl: data.resolvedBaseUrl, message: `Connected • ${data.models.length} live models (${ms}ms)${v1Note}` };
     } catch (err) {
       if (model && model.trim()) {
         try {
           await callThirdPartySingle({ baseUrl, apiKey, model, systemPrompt: 'Reply OK', history: [], text: 'OK', temperature: 0, useJsonFormat: false, maxTokens: 8 });
           const ms = Math.round(performance.now() - t0);
-          return { ok: true, latencyMs: ms, discoveredModels: [], message: `Connected to ${model} (${ms}ms)` };
+          return { ok: true, latencyMs: ms, discoveredModels: [], resolvedBaseUrl: normalizeBaseUrl(baseUrl), message: `Connected to ${model} (${ms}ms)` };
         } catch (err2) {
           return { ok: false, latencyMs: Math.round(performance.now() - t0), discoveredModels: [], message: err2.message };
         }

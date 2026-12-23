@@ -543,11 +543,13 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
     }
 
     fun testGeminiConnection(apiKeyOverride: String, modelOverride: String) {
-        val key = apiKeyOverride.trim().ifBlank { app.secureKeyStore.getGeminiApiKey() }
+        val storedKeys = app.secureKeyStore.getGeminiKeys()
+        val key = apiKeyOverride.trim().ifBlank { storedKeys.firstOrNull()?.apiKey.orEmpty() }
+        val matchingKeyId = storedKeys.firstOrNull { it.apiKey == key }?.id
         val model = GeminiClient.normalizeModelId(modelOverride.ifBlank { _uiState.value.settings.geminiModel })
         _uiState.update { it.copy(isTestingAi = true) }
         viewModelScope.launch {
-            val res = gemini.testConnection(key, model)
+            val res = gemini.testConnection(key, model, keyId = matchingKeyId)
             if (res.discoveredModels.isNotEmpty()) {
                 app.preferences.setCachedGeminiModels(res.discoveredModels)
             }
@@ -633,6 +635,18 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         showToast("Provider profile removed")
     }
 
+    private suspend fun updateProfileBaseUrlIfNeeded(profileId: String?, resolvedUrl: String?) {
+        if (profileId.isNullOrBlank() || resolvedUrl.isNullOrBlank()) return
+        val profiles = _uiState.value.settings.thirdPartyProfiles
+        val idx = profiles.indexOfFirst { it.id == profileId }
+        if (idx >= 0 && profiles[idx].baseUrl != resolvedUrl) {
+            val updated = profiles.toMutableList()
+            updated[idx] = updated[idx].copy(baseUrl = resolvedUrl)
+            app.preferences.setThirdPartyProfiles(updated)
+            refreshKeyHealthBadges()
+        }
+    }
+
     fun fetchThirdPartyModels(profileId: String?, baseUrl: String, apiKeyOverride: String) {
         val resolvedKey = apiKeyOverride.trim().ifBlank {
             if (!profileId.isNullOrBlank()) app.secureKeyStore.getThirdPartyKey(profileId) else ""
@@ -645,16 +659,18 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
         _uiState.update { it.copy(isFetchingModels = true) }
         viewModelScope.launch {
             val res = thirdParty.fetchModels(cleanBase, resolvedKey)
-            res.onSuccess { list ->
-                app.preferences.setCachedThirdPartyModels(list)
+            res.onSuccess { data ->
+                app.preferences.setCachedThirdPartyModels(data.models)
+                updateProfileBaseUrlIfNeeded(profileId, data.resolvedBaseUrl)
+                val v1Note = if (data.resolvedBaseUrl != cleanBase) " (URL updated to ${data.resolvedBaseUrl})" else ""
                 _uiState.update {
                     it.copy(
                         isFetchingModels = false,
                         aiConnectionStatus = "CONNECTED",
-                        aiConnectionDetail = "${list.size} live models fetched"
+                        aiConnectionDetail = "${data.models.size} live models fetched$v1Note"
                     )
                 }
-                showToast("${list.size} live models loaded")
+                showToast("${data.models.size} live models loaded$v1Note")
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -678,6 +694,7 @@ class AkViewModel(private val app: AkApplication) : ViewModel() {
             if (res.discoveredModels.isNotEmpty()) {
                 app.preferences.setCachedThirdPartyModels(res.discoveredModels)
             }
+            if (res.ok) updateProfileBaseUrlIfNeeded(profileId, res.resolvedBaseUrl)
             _uiState.update {
                 it.copy(
                     isTestingAi = false,

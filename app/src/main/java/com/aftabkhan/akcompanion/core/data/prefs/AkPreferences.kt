@@ -153,7 +153,13 @@ class AkPreferences(private val context: Context) {
     }
 
     private fun normalizeModelId(raw: String?): String =
-        raw.orEmpty().trim().replace(Regex("^(models/)+"), "").trim().ifBlank { "gemini-2.5-flash" }
+        raw.orEmpty()
+            .trim()
+            .replace(Regex("^(publishers/google/models/)+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(models/)+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(publishers/google/models/)+", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .ifBlank { "gemini-2.5-flash" }
 
     private fun decodeStringList(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()

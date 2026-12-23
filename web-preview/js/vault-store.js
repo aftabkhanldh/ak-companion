@@ -119,7 +119,7 @@ window.RUAKStore = (function () {
     merged.avatarId = migrateAvatar(merged.avatarId);
     merged.voiceSpeed = Math.max(0.75, Math.min(1.50, Number(merged.voiceSpeed) || 1.0));
     merged.voicePitch = Math.max(0.75, Math.min(1.35, Number(merged.voicePitch) || 0.96));
-    merged.geminiModel = String(merged.geminiModel || 'gemini-2.5-flash').trim().replace(/^(models\/)+/, '') || 'gemini-2.5-flash';
+    merged.geminiModel = String(merged.geminiModel || 'gemini-2.5-flash').trim().replace(/^(publishers\/google\/models\/)+/i, '').replace(/^(models\/)+/i, '').replace(/^(publishers\/google\/models\/)+/i, '') || 'gemini-2.5-flash';
     if (!Array.isArray(merged.cachedGeminiModels)) merged.cachedGeminiModels = [];
     if (!Array.isArray(merged.thirdPartyProfiles)) merged.thirdPartyProfiles = [];
     if (!Array.isArray(merged.cachedThirdPartyModels)) merged.cachedThirdPartyModels = [];
@@ -152,7 +152,7 @@ window.RUAKStore = (function () {
       const next = Object.assign({}, getSettings(), patch);
       next.themeId = migrateTheme(next.themeId);
       next.avatarId = migrateAvatar(next.avatarId);
-      next.geminiModel = String(next.geminiModel || 'gemini-2.5-flash').trim().replace(/^(models\/)+/, '') || 'gemini-2.5-flash';
+      next.geminiModel = String(next.geminiModel || 'gemini-2.5-flash').trim().replace(/^(publishers\/google\/models\/)+/i, '').replace(/^(models\/)+/i, '').replace(/^(publishers\/google\/models\/)+/i, '') || 'gemini-2.5-flash';
       writeJson(KEYS.SETTINGS, next);
       return next;
     },

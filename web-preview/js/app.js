@@ -1233,7 +1233,7 @@
 
       const tpHtml = `
         <div class="ceramic-panel panel-pad">
-          <div class="ai-cors-note">Note: Some custom 3rd-party endpoints restrict browser requests (CORS). They work natively on the Android APK.</div>
+          <div class="ai-cors-note">Web Preview tries direct HTTPS first and falls back automatically to the stateless Vercel CORS relay when blocked. Android APK always connects 100% directly.</div>
           ${profiles.length ? `<div class="sec-label">Saved Profiles</div><div class="pill-wrap">
             ${profiles.map(p => `<button type="button" class="pill-btn ${tpEditingId === p.id ? 'active' : ''}" data-tp-sel="${esc(p.id)}">${esc(p.label)}</button>`).join('')}
             <button type="button" class="pill-btn ${!tpEditingId ? 'active' : ''}" id="tp-new-btn">+ New Profile</button>
@@ -1304,10 +1304,12 @@
         });
         $('#gem-test-btn').addEventListener('click', async () => {
           if (aiTesting) return;
-          const k = $('#gem-new-key').value.trim() || Store.getApiKey();
+          const savedKeys = Store.getGeminiKeys();
+          const k = $('#gem-new-key').value.trim() || (savedKeys[0]?.apiKey || '');
+          const matchId = savedKeys.find(x => x.apiKey === k)?.id || null;
           const m = AI.normalizeModelId($('#gem-custom-model').value || settings.geminiModel);
           aiTesting = true; renderModuleRoute('ai_setup');
-          const res = await AI.testGeminiConnection(k, m);
+          const res = await AI.testGeminiConnection(k, m, matchId);
           if (res.discoveredModels?.length) settings = Store.saveSettings({ cachedGeminiModels: res.discoveredModels });
           if (res.ok && res.modelUsed) settings = Store.saveSettings({ geminiModel: res.modelUsed });
           aiTesting = false; aiStatus = res.ok ? 'CONNECTED' : 'ERROR'; aiDetail = res.message;
@@ -1337,6 +1339,14 @@
           }
         });
         $$('[data-tp-model]').forEach(b => b.addEventListener('click', () => { tpDraftModel = b.dataset.tpModel; $('#tp-model-input').value = tpDraftModel; $$('[data-tp-model]').forEach(x => x.classList.toggle('active', x.dataset.tpModel === tpDraftModel)); }));
+        const persistResolvedTpUrl = (resolvedUrl) => {
+          if (!resolvedUrl) return;
+          tpDraftUrl = resolvedUrl;
+          if (tpEditingId) {
+            const list = (settings.thirdPartyProfiles || []).map(x => x.id === tpEditingId ? Object.assign({}, x, { baseUrl: resolvedUrl }) : x);
+            settings = Store.saveSettings({ thirdPartyProfiles: list });
+          }
+        };
         $('#tp-fetch-btn').addEventListener('click', async () => {
           if (aiFetchingModels) return;
           const url = AI.normalizeBaseUrl($('#tp-url').value);
@@ -1345,9 +1355,11 @@
           tpDraftUrl = url; tpDraftLabel = $('#tp-label').value; tpDraftModel = $('#tp-model-input').value;
           aiFetchingModels = true; renderModuleRoute('ai_setup');
           try {
-            const list = await AI.fetchThirdPartyModels(url, key);
-            settings = Store.saveSettings({ cachedThirdPartyModels: list });
-            aiStatus = 'CONNECTED'; aiDetail = `${list.length} live models fetched`; showToast(`${list.length} live models loaded`);
+            const data = await AI.fetchThirdPartyModels(url, key);
+            settings = Store.saveSettings({ cachedThirdPartyModels: data.models });
+            persistResolvedTpUrl(data.resolvedBaseUrl);
+            const v1Note = data.resolvedBaseUrl !== url ? ` (URL updated to ${data.resolvedBaseUrl})` : '';
+            aiStatus = 'CONNECTED'; aiDetail = `${data.models.length} live models fetched${v1Note}`; showToast(`${data.models.length} live models loaded${v1Note}`);
           } catch (e) { aiStatus = 'ERROR'; aiDetail = e.message; showToast(e.message); }
           aiFetchingModels = false; renderModuleRoute('ai_setup');
         });
@@ -1360,6 +1372,7 @@
           aiTesting = true; renderModuleRoute('ai_setup');
           const res = await AI.testThirdPartyConnection(url, key, model);
           if (res.discoveredModels?.length) settings = Store.saveSettings({ cachedThirdPartyModels: res.discoveredModels });
+          if (res.ok && res.resolvedBaseUrl) persistResolvedTpUrl(res.resolvedBaseUrl);
           aiTesting = false; aiStatus = res.ok ? 'CONNECTED' : 'ERROR'; aiDetail = res.message;
           renderModuleRoute('ai_setup'); showToast(res.message);
         });
