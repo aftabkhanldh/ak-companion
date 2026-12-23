@@ -196,6 +196,8 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         RuakRuntimeBus.setAppInForeground(true)
+        activeVm?.refreshPermissions()
+        activeVm?.refreshTelemetry()
     }
 
     override fun onPause() {
@@ -247,12 +249,6 @@ class MainActivity : FragmentActivity() {
             vm.setVaultUnlocked(true)
             vm.showToast("Authentication unavailable — Vault opened")
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        activeVm?.refreshPermissions()
-        activeVm?.refreshTelemetry()
     }
 }
 
